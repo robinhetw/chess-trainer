@@ -11,7 +11,7 @@ export const DAILY_QUESTIONS = 5
 export const DUE_LIMIT = 7
 const DAILY_OPENING = 2
 /** 先從最近這麼多盤有精準度的棋裡挑來復盤 */
-const RECENT_GAMES = 20
+const RECENT_GAMES = 10
 
 const MINUTES_PER_QUESTION = 1
 const MINUTES_PER_REVIEW = 5
