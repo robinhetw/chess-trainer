@@ -1,0 +1,297 @@
+import { validateFen } from 'chess.js'
+import { UserError } from '../lib/errors'
+import type { PvLine, Score, Side } from '../types'
+
+export const ENGINE_URL = `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.js`
+
+const WASM_URL = ENGINE_URL.replace(/\.js$/, '.wasm')
+
+const INIT_TIMEOUT_MS = 30_000
+const STOP_TIMEOUT_MS = 3_000
+
+export class EngineError extends UserError {
+  override name = 'EngineError'
+}
+
+export class EngineCancelledError extends EngineError {
+  override name = 'EngineCancelledError'
+  constructor() {
+    super('分析已取消')
+  }
+}
+
+export interface AnalyseOptions {
+  depth: number
+  multiPv?: number
+  /** 每次有新的分析線就呼叫 */
+  onProgress?: (lines: PvLine[]) => void
+}
+
+export interface Analysis {
+  fen: string
+  /** UCI 著法；將殺或逼和的局面沒有著法可走，是 null */
+  bestMove: string | null
+  terminal: 'checkmate' | 'stalemate' | null
+  /** 依名次排列。terminal 局面是空陣列 */
+  lines: PvLine[]
+}
+
+export type EngineStatus = 'idle' | 'loading' | 'ready' | 'busy' | 'failed'
+
+export function sideToMove(fen: string): Side {
+  return fen.split(' ')[1] === 'b' ? 'black' : 'white'
+}
+
+/**
+ * UCI 的分數是「輪到走的那一方」的角度。這裡統一換成白方角度：
+ * 正數白方好、負數黑方好，殺棋步數也一樣（mate -3 = 黑方三步內殺）。
+ * 輪黑走時要變號，輪白走時不變。
+ */
+export function toWhiteScore(type: 'cp' | 'mate', value: number, turn: Side): Score {
+  // `|| 0` 避免出現 -0
+  return { type, value: (turn === 'white' ? value : -value) || 0 }
+}
+
+/** 解析 info 行。沒有 PV 或只是上下界的分數不能用，回傳 null。 */
+export function parseInfo(line: string, turn: Side): PvLine | null {
+  if (!line.startsWith('info ') || / (lowerbound|upperbound)\b/.test(line)) return null
+  const score = / score (cp|mate) (-?\d+)/.exec(line)
+  const pv = / pv (.+)$/.exec(line)
+  const depth = / depth (\d+)/.exec(line)
+  if (!score || !pv || !depth) return null
+  return {
+    rank: Number(/ multipv (\d+)/.exec(line)?.[1] ?? 1),
+    depth: Number(depth[1]),
+    score: toWhiteScore(score[1] as 'cp' | 'mate', Number(score[2]), turn),
+    moves: pv[1].trim().split(/\s+/),
+  }
+}
+
+/**
+ * worker 讀不到 wasm 時不會通知主執行緒，只會一直沒回應，所以先在這裡檢查。
+ * worker 接著會從瀏覽器快取拿同一個檔案。
+ */
+async function checkWasm(): Promise<void> {
+  const response = await fetch(WASM_URL)
+  if (!response.ok) throw new Error(`${WASM_URL}: HTTP ${response.status}`)
+  if (!WebAssembly.validate(await response.arrayBuffer())) {
+    throw new Error(`${WASM_URL}: not a valid wasm file`)
+  }
+}
+
+interface Search {
+  fen: string
+  turn: Side
+  lines: Map<number, PvLine>
+  sawMate: boolean
+  started: boolean
+  cancelled: boolean
+  onProgress?: (lines: PvLine[]) => void
+  resolve: (analysis: Analysis) => void
+  reject: (error: Error) => void
+}
+
+/**
+ * 單執行緒 Stockfish 的封裝，一次只跑一個局面。
+ * 換局面前要先 `await cancel()`，等它結束才能再呼叫 analyse()，否則會丟「還在分析」的錯誤。
+ * 引擎掛掉或 dispose 之後，再呼叫 init() 會重開一個 worker。
+ */
+export class StockfishEngine {
+  status: EngineStatus = 'idle'
+
+  private worker: Worker | null = null
+  private ready: Promise<void> | null = null
+  private abortInit: ((error: Error) => void) | null = null
+  private onLine: ((line: string) => void) | null = null
+  private search: Search | null = null
+  private idle: Promise<void> = Promise.resolve()
+  private readonly createWorker: () => Worker
+
+  private readonly checkFiles: () => Promise<void>
+
+  constructor(
+    createWorker: () => Worker = () => new Worker(ENGINE_URL),
+    checkFiles: () => Promise<void> = checkWasm,
+  ) {
+    this.createWorker = createWorker
+    this.checkFiles = checkFiles
+  }
+
+  init(): Promise<void> {
+    this.ready ??= this.start()
+    return this.ready
+  }
+
+  private start(): Promise<void> {
+    this.status = 'loading'
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => this.fail('引擎載入太久，沒有回應。重新整理網頁再試一次。'), INIT_TIMEOUT_MS)
+      const abort = (error: Error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+      this.abortInit = abort
+      this.onLine = (line) => {
+        if (line === 'uciok') this.send('isready')
+        if (line === 'readyok') {
+          clearTimeout(timer)
+          this.abortInit = null
+          this.onLine = (next) => this.handleSearchLine(next)
+          this.status = 'ready'
+          resolve()
+        }
+      }
+      this.checkFiles().then(
+        () => {
+          // 檢查期間可能已經 dispose 或逾時
+          if (this.abortInit === abort) this.startWorker()
+        },
+        (cause: unknown) => {
+          if (this.abortInit === abort) this.fail('引擎檔案讀不到。重新整理網頁再試一次。', cause)
+        },
+      )
+    })
+  }
+
+  private startWorker(): void {
+    try {
+      const worker = this.createWorker()
+      this.worker = worker
+      worker.onmessage = (event: MessageEvent) => {
+        for (const line of String(event.data).split('\n')) this.onLine?.(line.trim())
+      }
+      worker.onerror = (event) => {
+        event.preventDefault()
+        this.fail('引擎出錯，已經關閉。重新整理網頁再試一次。', event.message)
+      }
+      this.send('uci')
+    } catch (cause) {
+      this.fail('這個瀏覽器開不了引擎。', cause)
+    }
+  }
+
+  /** 分析一個標準棋局面。分數一律是白方角度，見 toWhiteScore。 */
+  async analyse(fen: string, options: AnalyseOptions): Promise<Analysis> {
+    const { depth, multiPv = 1, onProgress } = options
+    // Chess960 的入堡權寫法在這裡就會被擋下，不會送進引擎
+    const check = validateFen(fen)
+    if (!check.ok) throw new EngineError('這個局面不合法，引擎不能分析。', { cause: check.error })
+    if (!Number.isInteger(depth) || depth < 1 || !Number.isInteger(multiPv) || multiPv < 1) {
+      throw new EngineError('depth 和 multiPv 必須是正整數')
+    }
+    if (this.search) throw new EngineError('引擎還在分析上一個局面')
+
+    // 先登記再等引擎載入，載入途中才取消得掉
+    let search!: Search
+    const result = new Promise<Analysis>((resolve, reject) => {
+      search = {
+        fen,
+        turn: sideToMove(fen),
+        lines: new Map(),
+        sawMate: false,
+        started: false,
+        cancelled: false,
+        onProgress,
+        resolve,
+        reject,
+      }
+    })
+    this.search = search
+    this.idle = result.then(
+      () => {},
+      () => {},
+    )
+    await this.init()
+    if (this.search !== search) return result
+
+    search.started = true
+    this.status = 'busy'
+    this.send(`setoption name MultiPV value ${multiPv}`)
+    this.send(`position fen ${fen}`)
+    this.send(`go depth ${depth}`)
+    return result
+  }
+
+  private handleSearchLine(line: string): void {
+    const search = this.search
+    if (!search) return
+    if (line.startsWith('info ')) {
+      if (search.cancelled) return
+      if (line.includes(' score mate ')) search.sawMate = true
+      const parsed = parseInfo(line, search.turn)
+      if (!parsed) return
+      search.lines.set(parsed.rank, parsed)
+      search.onProgress?.(sortedLines(search))
+      return
+    }
+    if (!line.startsWith('bestmove')) return
+
+    this.search = null
+    this.status = 'ready'
+    if (search.cancelled) {
+      search.reject(new EngineCancelledError())
+      return
+    }
+    const move = line.split(/\s+/)[1]
+    const bestMove = !move || move === '(none)' ? null : move
+    search.resolve({
+      fen: search.fen,
+      bestMove,
+      // 無子可動時，引擎用 mate 0 表示將殺、cp 0 表示逼和
+      terminal: bestMove ? null : search.sawMate ? 'checkmate' : 'stalemate',
+      lines: sortedLines(search),
+    })
+  }
+
+  /**
+   * 停掉目前的分析，等引擎真的停下來才結束。analyse() 會以 EngineCancelledError 失敗。
+   * 呼叫後就不會再有 onProgress。下一次 analyse() 之前一定要 await 這個方法。
+   */
+  async cancel(): Promise<void> {
+    const search = this.search
+    if (!search) return
+    if (!search.started) {
+      this.search = null
+      search.reject(new EngineCancelledError())
+      return
+    }
+    if (!search.cancelled) {
+      search.cancelled = true
+      this.send('stop')
+      const timer = setTimeout(() => {
+        if (this.search === search) this.fail('引擎停不下來，已強制關閉')
+      }, STOP_TIMEOUT_MS)
+      void this.idle.then(() => clearTimeout(timer))
+    }
+    await this.idle
+  }
+
+  dispose(): void {
+    this.shutdown(new EngineCancelledError())
+    this.status = 'idle'
+  }
+
+  private fail(message: string, cause?: unknown): void {
+    this.shutdown(new EngineError(message, { cause }))
+    this.status = 'failed'
+  }
+
+  private shutdown(error: Error): void {
+    this.worker?.terminate()
+    this.worker = null
+    this.ready = null
+    this.onLine = null
+    this.abortInit?.(error)
+    this.abortInit = null
+    this.search?.reject(error)
+    this.search = null
+  }
+
+  private send(command: string): void {
+    this.worker?.postMessage(command)
+  }
+}
+
+function sortedLines(search: Search): PvLine[] {
+  return [...search.lines.values()].sort((a, b) => a.rank - b.rank)
+}
