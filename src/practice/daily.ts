@@ -4,7 +4,7 @@ import { practiceLine, weakLines } from './openings'
 import { type Pool, type Question, positionKey, questionIndex } from './questions'
 import type { Day } from './schedule'
 import { cardOf, dueQuestions, idsOf, newQuestions, pickNew } from './select'
-import type { DailyPlan, Progress } from './store'
+import { type DailyPlan, type Progress, planSize } from './store'
 
 /** 每天的錯題湊到這麼多；到期的比較多時，最多排到 DUE_LIMIT，其他的留到明天 */
 export const DAILY_QUESTIONS = 5
@@ -69,6 +69,14 @@ export function keepPlan(progress: Progress, today: Day): boolean {
   if (plan?.day !== today) return false
   const started = progress.log.some((row) => row.day === today) || Object.values(progress.reviewed).includes(today)
   return started || plan.mistakes.length >= DAILY_QUESTIONS
+}
+
+/** 今天該用的安排。同一天只有排得出更多題才換，兩台裝置才不會輪流蓋掉對方的。 */
+export function nextPlan(pool: Pool, games: GameSummary[], progress: Progress, today: Day): DailyPlan | null {
+  const { plan } = progress
+  if (keepPlan(progress, today)) return plan
+  const next = makePlan(pool, games, progress, today)
+  return plan?.day === today && planSize(next) <= planSize(plan) ? plan : next
 }
 
 export interface TaskStatus {

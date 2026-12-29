@@ -88,3 +88,23 @@ test('授權被取消後，首頁和錯題本都會提醒，重新連結就恢�
   await expect(panel(page).getByRole('button', { name: '連結 Dropbox' })).toBeVisible()
   expect(server.links.size).toBe(0)
 })
+
+test('今天的練習換一台可以接著做，題目一樣', async ({ browser }) => {
+  const desktop = await device(browser)
+  await connect(desktop)
+  const card = (page: Page) => page.getByRole('region', { name: '今天的練習' })
+  await desktop.goto('./#/')
+  await card(desktop).getByRole('link', { name: /^開始做題/ }).click()
+  await desktop.getByRole('button', { name: /直接看答案/ }).click()
+  await desktop.getByRole('button', { name: '下一題' }).click()
+  const fen = await desktop.getByTestId('board').getAttribute('data-fen')
+  await expect.poll(() => server.file?.text ?? '', { timeout: 10_000 }).toContain('"correct":false')
+
+  const phone = await device(browser, { viewport: { width: 390, height: 844 } })
+  await connect(phone)
+  await phone.goto('./#/')
+  await card(phone).getByRole('link', { name: /^繼續/ }).click()
+  await expect(phone.getByText('第 1 題，共 4 題')).toBeVisible()
+  await expect(phone.getByTestId('board')).toHaveAttribute('data-fen', fen!)
+  expect(problems).toEqual([expect.stringContaining('status of 409')])
+})

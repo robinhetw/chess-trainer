@@ -1,15 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { reviewPath } from '../../lib/gameId'
 import { SIDE_LABEL, formatDate } from '../../lib/labels'
 import { formatMoves } from '../../lib/stats'
-import { type PlanStatus, keepPlan, makePlan, planStatus } from '../../practice/daily'
+import { type PlanStatus, keepPlan, nextPlan, planStatus } from '../../practice/daily'
 import type { Pool } from '../../practice/questions'
 import type { Day } from '../../practice/schedule'
 import { progressStore, useProgress } from '../../practice/store'
 import { useSync } from '../../sync/sync'
 import type { GameSummary } from '../../types'
 import SaveNotice from '../practice/SaveNotice'
+
+/** 排題前最多等同步這麼久，網路慢時才不會卡住 */
+const WAIT_MS = 3_000
 
 interface Props {
   /** 由舊到新 */
@@ -24,13 +27,24 @@ export default function Today({ games, pool, today }: Props) {
   const { progress } = useProgress()
   const ready = pool !== null && pool.analysed.size > 0
   const keep = keepPlan(progress, today)
+  const { linked, busy } = useSync()
+  const [waited, setWaited] = useState(false)
+  /** 別台今天可能已經排好了，先看同步的結果 */
+  const waiting = linked && busy && !waited
 
   useEffect(() => {
-    if (!ready || keep) return
-    const plan = makePlan(pool, games, progress, today)
-    if (JSON.stringify(plan) === JSON.stringify(progress.plan)) return
-    progressStore.update((current) => ({ ...current, plan }))
-  }, [ready, keep, pool, games, progress, today])
+    if (!waiting) return
+    const timer = setTimeout(() => setWaited(true), WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
+
+  useEffect(() => {
+    if (!ready || keep || waiting) return
+    progressStore.update((current) => {
+      const plan = nextPlan(pool, games, current, today)
+      return plan === current.plan ? current : { ...current, plan }
+    })
+  }, [ready, keep, waiting, pool, games, progress, today])
 
   const plan = progress.plan?.day === today ? progress.plan : null
   return (

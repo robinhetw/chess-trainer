@@ -114,9 +114,38 @@ export function parseProgress(text: string, today: Day): Progress | null {
   )
 }
 
+export const planSize = ({ mistakes, opening, review }: DailyPlan): number =>
+  mistakes.length + (opening?.ids.length ?? 0) + (review ? 1 : 0)
+
+/**
+ * 兩台排得不一樣時留哪一份：比較新的那天，再來是做得比較多的、排得比較多的。都一樣就照文字排，兩台才會選到同一份。
+ * 日期比今天晚的，是另一台的日期跑掉了，不拿來蓋掉今天的。
+ */
+function pickPlan(
+  a: DailyPlan | null,
+  b: DailyPlan | null,
+  { log, reviewed }: Pick<Progress, 'log' | 'reviewed'>,
+  today: Day,
+): DailyPlan | null {
+  if (!a || !b) return a ?? b
+  const done = (plan: DailyPlan) => {
+    const ids = new Set([...plan.mistakes, ...(plan.opening?.ids ?? [])])
+    const answered = log.filter((row) => row.day === plan.day && ids.has(row.id)).length
+    return answered + (plan.review && reviewed[plan.review] === plan.day ? 1 : 0)
+  }
+  const [textA, textB] = [JSON.stringify(a), JSON.stringify(b)]
+  const order =
+    Number(a.day <= today) - Number(b.day <= today) ||
+    a.day.localeCompare(b.day) ||
+    done(a) - done(b) ||
+    planSize(a) - planSize(b) ||
+    (textA < textB ? 1 : -1)
+  return order > 0 ? a : b
+}
+
 /**
  * 兩份進度合在一起，誰先誰後結果都一樣，重複合併也不會變。
- * 作答紀錄全部留著，同一天的結果不同就算答錯；復盤留比較早的日期；今天的安排留 a 的。
+ * 作答紀錄全部留著，同一天的結果不同就算答錯；復盤留比較早的日期；今天的安排見 pickPlan。
  */
 export function mergeProgress(a: Progress, b: Progress, today: Day): Progress {
   const log = new Map<string, Attempt>()
@@ -140,7 +169,7 @@ export function mergeProgress(a: Progress, b: Progress, today: Day): Progress {
       cards: {},
       log: [...log.values()].sort((x, y) => x.day.localeCompare(y.day) || (x.id < y.id ? -1 : 1)),
       reviewed,
-      plan: a.plan,
+      plan: pickPlan(a.plan, b.plan, { log: [...log.values()], reviewed }, today),
     },
     today,
   )

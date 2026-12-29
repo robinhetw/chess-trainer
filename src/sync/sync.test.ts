@@ -237,3 +237,20 @@ it('中斷連結只影響這台；離線時也會移除權杖並說明', async (
   expect(b.data.has(LINK_KEY)).toBe(false)
   expect(b.sync.getState().problem).toContain('沒能通知 Dropbox')
 })
+
+it('今天的安排會同步；兩台排得不同時留做過的那份，之後不會一直重傳', async () => {
+  const [a, b] = [device(), device()]
+  const plan = (...mistakes: string[]) => ({ day: '2026-12-29', mistakes, opening: null, review: null })
+  const arrange = (one: typeof a, ...ids: string[]) => one.store.update((p) => ({ ...p, plan: plan(...ids) }))
+  arrange(a, 'one', 'two')
+  a.answer('one', true)
+  await a.login()
+  arrange(b, 'three', 'four', 'five')
+  await b.login()
+  expect(b.store.getState().progress.plan).toEqual(plan('one', 'two'))
+  await a.sync.run()
+  expect(a.store.getState().progress.plan).toEqual(plan('one', 'two'))
+  server.calls.length = 0
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(server.calls).toEqual([])
+})

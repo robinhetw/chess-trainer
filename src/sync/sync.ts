@@ -35,11 +35,11 @@ export interface SyncState {
   action: 'relink' | 'missing' | null
 }
 
-/** 同步檔的內容。只放作答和復盤，寫法固定，內容一樣文字就一樣。 */
+/** 同步檔的內容：作答、復盤和今天的安排。cards 會重算所以不放。寫法固定，內容一樣文字就一樣。 */
 export function cloudText(progress: Progress): string {
-  const { log, reviewed } = mergeProgress(progress, EMPTY_PROGRESS, '')
+  const { log, reviewed, plan } = mergeProgress(progress, EMPTY_PROGRESS, '')
   const sorted = Object.entries(reviewed).sort(([a], [b]) => (a < b ? -1 : 1))
-  return formatProgress({ ...EMPTY_PROGRESS, log, reviewed: Object.fromEntries(sorted) })
+  return formatProgress({ cards: {}, log, reviewed: Object.fromEntries(sorted), plan })
 }
 
 function parseCloud(text: string, today: string): Progress {

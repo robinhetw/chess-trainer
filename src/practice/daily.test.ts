@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DAILY_QUESTIONS, DUE_LIMIT, keepPlan, makePlan, planStatus } from './daily'
+import { DAILY_QUESTIONS, DUE_LIMIT, keepPlan, makePlan, nextPlan, planStatus } from './daily'
 import { practiceLine } from './openings'
 import { buildPool, collectOccurrences } from './questions'
 import { newQuestions } from './select'
@@ -55,6 +55,10 @@ describe('排今天要做的事', () => {
     const thin = { ...EMPTY_PROGRESS, plan: { day: TODAY, mistakes: fresh.slice(0, 1), opening: null, review: null } }
     expect(keepPlan(thin, TODAY)).toBe(false)
     expect(keepPlan(wrong(fresh.slice(0, 1), TODAY, thin), TODAY)).toBe(true)
+    expect(nextPlan(pool, games, thin, TODAY)!.mistakes).toHaveLength(5)
+    // 這台排不出更多題就留著原本的，兩台才不會輪流蓋掉對方的
+    expect(nextPlan(buildPool(games, new Map()), games, thin, TODAY)).toBe(thin.plan)
+    expect(nextPlan(pool, games, thin, TOMORROW)!.day).toBe(TOMORROW)
   })
 
   it('做一題少一題，全部做完就是做完；今天答錯的不會又排回今天', () => {

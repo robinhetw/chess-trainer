@@ -149,12 +149,28 @@ describe('合併兩台裝置', () => {
     expect(parseProgress(formatProgress(merged), day(20))!.cards.Q.streak).toBe(0)
   })
 
-  it('復盤留比較早的日期，今天的安排留自己的', () => {
+  it('復盤留比較早的日期，只有一邊有安排就用那份', () => {
     const plan = { day: DAY, mistakes: ['q'], opening: null, review: null }
     const a = { ...EMPTY_PROGRESS, reviewed: { x: day(3), y: day(5) }, plan }
     const b = { ...EMPTY_PROGRESS, reviewed: { x: day(2), z: day(1) } }
     expect(mergeProgress(a, b, DAY)).toMatchObject({ reviewed: { x: day(2), y: day(5), z: day(1) }, plan })
-    expect(mergeProgress(b, a, DAY)).toMatchObject({ reviewed: { x: day(2), y: day(5), z: day(1) }, plan: null })
+    expect(mergeProgress(b, a, DAY)).toMatchObject({ reviewed: { x: day(2), y: day(5), z: day(1) }, plan })
+  })
+
+  it('兩邊的安排不同：先看哪天，再看誰做得多、排得多；日期跑掉的不採用', () => {
+    const plan = (on: number, ...mistakes: string[]) => ({ day: day(on), mistakes, opening: null, review: null })
+    const both = (a: Progress['plan'], b: Progress['plan'], log: Attempt[] = []) => {
+      const [x, y] = [{ ...EMPTY_PROGRESS, plan: a, log }, { ...EMPTY_PROGRESS, plan: b }]
+      const merged = mergeProgress(x, y, day(7)).plan
+      expect(mergeProgress(y, x, day(7)).plan).toEqual(merged)
+      return merged
+    }
+    expect(both(plan(7, 'a'), plan(6, 'b', 'c'))).toEqual(plan(7, 'a'))
+    expect(both(plan(7, 'a'), plan(7, 'b', 'c'))).toEqual(plan(7, 'b', 'c'))
+    expect(both(plan(7, 'a'), plan(7, 'b', 'c'), [{ id: 'a', day: day(7), correct: true }])).toEqual(plan(7, 'a'))
+    expect(both(plan(7, 'a'), plan(7, 'b', 'c'), [{ id: 'a', day: day(6), correct: true }])).toEqual(plan(7, 'b', 'c'))
+    expect(both(plan(7, 'a'), plan(7, 'b'))).toEqual(plan(7, 'a'))
+    expect(both(plan(7, 'a'), plan(8, 'b', 'c'))).toEqual(plan(7, 'a'))
   })
 
   it('隨便怎麼合併，順序和次數都不影響結果', () => {
