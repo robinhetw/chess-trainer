@@ -75,7 +75,7 @@ function Contents(props: {
           <span className="text-2xl font-bold" data-testid="question-count">
             {total.length} 題
           </span>
-          <span className="ml-2 text-muted">，從 {analysed} 盤分析過的棋收來的</span>
+          <span className="ml-2 text-muted">從 {analysed} 盤分析過的棋收來的</span>
         </p>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row">
           {due > 0 && (

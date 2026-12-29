@@ -4,7 +4,9 @@ import { isCurrent } from '../engine/gameAnalyzer'
 import { db } from '../store/db'
 import type { GameAnalysis, GameSummary } from '../types'
 import { loadPracticeBundle, precomputed } from './bundle'
-import { COLLECT_VERSION, type Occurrence, type Pool, buildPool, collectOccurrences } from './questions'
+import { idsOf } from './select'
+import { progressStore, shareCards } from './store'
+import { COLLECT_VERSION, type Occurrence, type Pool, buildPool, collectOccurrences, isIntact } from './questions'
 
 const CACHE_KEY = 'practiceOccurrences'
 
@@ -26,7 +28,7 @@ export async function loadPool(
   signal?: AbortSignal,
 ): Promise<Pool | null> {
   const stored = cache ?? ((await db.settings.get(CACHE_KEY))?.value as Cache | undefined)
-  const known = stored?.version === COLLECT_VERSION ? stored.games : {}
+  const known = stored?.version === COLLECT_VERSION ? (stored.games ?? {}) : {}
   const byUrl = new Map(games.map((game) => [game.url, game]))
   const next: Cache = { version: COLLECT_VERSION, games: {} }
   let changed = false
@@ -34,12 +36,13 @@ export async function loadPool(
     const game = byUrl.get(analysis.gameUrl)
     if (!game?.isStandard || !isCurrent(analysis, game)) continue
     const old = known[game.url]
-    if (old?.analysedAt === analysis.analysedAt) {
+    // 存下來的那份也要檢查，壞掉的重算之後會自己蓋過去
+    if (old?.analysedAt === analysis.analysedAt && isIntact(old.occurrences, game, analysis)) {
       next.games[game.url] = old
       continue
     }
     changed = true
-    const ready = precomputed(await loadPracticeBundle(), analysis)
+    const ready = precomputed(await loadPracticeBundle(), game, analysis)
     if (signal?.aborted) return null
     if (ready) {
       next.games[game.url] = { analysedAt: ready.analysedAt, occurrences: ready.occurrences }
@@ -77,7 +80,11 @@ export function usePool(games: GameSummary[], analysesReady: boolean): Pool | nu
     if (!analyses || !games.length) return
     const controller = new AbortController()
     loadPool(games, analyses, controller.signal).then(
-      (next) => next && !controller.signal.aborted && setPool(next),
+      (next) => {
+        if (!next || controller.signal.aborted) return
+        progressStore.update((progress) => shareCards(progress, next.questions.map(idsOf)))
+        setPool(next)
+      },
       (error: unknown) => {
         console.error(error)
         if (!controller.signal.aborted) setPool(buildPool(games, new Map()))

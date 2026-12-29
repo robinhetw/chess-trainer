@@ -38,7 +38,7 @@ async function mergeAnalyses(rows: GameAnalysis[]): Promise<number> {
     try {
       const analysis = byUrl.get(game.url)!
       if (!isCurrent(analysis, game) || !isComplete(analysis)) continue
-      const cards = precomputed(await loadPracticeBundle(), analysis)?.cards ?? toMistakeCards(game, analysis)
+      const cards = precomputed(await loadPracticeBundle(), game, analysis)?.cards ?? toMistakeCards(game, analysis)
       rowsToSave.push({ game, analysis, cards })
     } catch (error) {
       console.warn(`${game.url} 預先分析的結果有問題，已略過`, error)

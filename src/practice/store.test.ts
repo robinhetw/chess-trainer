@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  BROKEN_KEY, EMPTY_PROGRESS, PROGRESS_KEY, ProgressStore, findCard, mergeProgress, parseProgress, recordAnswer,
+  BROKEN_KEY, EMPTY_PROGRESS, PROGRESS_KEY, ProgressStore, findCard, mergeProgress, parseProgress, recordAnswer, shareCards,
 } from './store'
 
 function memory(initial: Record<string, string> = {}) {
@@ -107,4 +107,26 @@ it('匯入時合併：每題留比較晚的，作答紀錄不重複', () => {
     expect(merged.cards).toEqual(later.cards)
     expect(merged.log).toHaveLength(3)
   }
+})
+
+it('重新分析後，合成一題裡最早那次不見了，進度還在', () => {
+  const answered = recordAnswer(EMPTY_PROGRESS, ['old', 'new'], true, DAY)
+  expect(findCard(answered.cards, ['new'])?.streak).toBe(1)
+  expect(answered.log).toHaveLength(1)
+
+  // 以前只存在最早那個 id 底下的，載入題目時補上
+  const before = recordAnswer(EMPTY_PROGRESS, ['old'], true, DAY)
+  const shared = shareCards(before, [['old', 'new'], ['other']])
+  expect(shared.cards).toEqual({ old: before.cards.old, new: before.cards.old })
+  expect(shareCards(shared, [['old', 'new'], ['other']])).toBe(shared)
+})
+
+it('匯入時丟掉不存在的日期', () => {
+  const card = { streak: 1, due: '2026-12-30', last: '2026-12-29' }
+  const cards = { ok: card, month: { ...card, due: '2026-99-99' }, day: { ...card, last: '2026-02-30' } }
+  const log = [{ id: 'ok', day: '2026-12-29', correct: true }, { id: 'ok', day: '2026-13-01', correct: true }]
+  const parsed = parseProgress(JSON.stringify({ cards, log, reviewed: { a: '2026-00-10', b: '2026-12-01' }, plan: null }))!
+  expect(Object.keys(parsed.cards)).toEqual(['ok'])
+  expect(parsed.log).toHaveLength(1)
+  expect(parsed.reviewed).toEqual({ b: '2026-12-01' })
 })

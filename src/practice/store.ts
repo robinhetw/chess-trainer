@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Side } from '../types'
-import { type CardState, type Day, grade } from './schedule'
+import { type CardState, type Day, addDays, grade } from './schedule'
 
 /** 練習進度放 localStorage，清除瀏覽器資料就會不見，所以可以匯出備份。 */
 export const PROGRESS_KEY = 'chess-trainer:practice:v1'
@@ -36,7 +36,7 @@ export const EMPTY_PROGRESS: Progress = { cards: {}, log: [], reviewed: {}, plan
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isDay = (value: unknown): value is Day =>
-  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
+  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText)
 
@@ -110,16 +110,31 @@ export function findCard(cards: Progress['cards'], ids: string[]): CardState | u
     .sort((a, b) => b.last.localeCompare(a.last))[0]
 }
 
-/** 記一次作答。今天已經答過這題就不動，第一次的結果才算數。ids 的第一個是題目自己的 id。 */
+/**
+ * 記一次作答。今天已經答過這題就不動，第一次的結果才算數。ids 的第一個是題目自己的 id。
+ * 進度每個 id 都存一份：重新分析後最早那次不見了，題目會換 id，進度才不會跟著不見。
+ */
 export function recordAnswer(progress: Progress, ids: string[], correct: boolean, today: Day): Progress {
   const card = findCard(progress.cards, ids)
   if (card?.last === today) return progress
   const [id] = ids
+  const next = grade(card, correct, today)
   return {
     ...progress,
-    cards: { ...progress.cards, [id]: grade(card, correct, today) },
+    cards: { ...progress.cards, ...Object.fromEntries(ids.map((one) => [one, next])) },
     log: [...progress.log, { id, day: today, correct }],
   }
+}
+
+/** 以前的進度只存在題目自己的 id 底下，補到同一題的其他 id。沒有要補的就回傳原本那份。 */
+export function shareCards(progress: Progress, questions: string[][]): Progress {
+  const added: Progress['cards'] = {}
+  for (const ids of questions) {
+    if (ids.length < 2) continue
+    const card = findCard(progress.cards, ids)
+    if (card) for (const id of ids) if (progress.cards[id]?.last !== card.last) added[id] = card
+  }
+  return Object.keys(added).length ? { ...progress, cards: { ...progress.cards, ...added } } : progress
 }
 
 export interface ProgressState {

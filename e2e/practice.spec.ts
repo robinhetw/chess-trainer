@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
+import { buildPracticeBundle } from '../src/practice/bundle'
 import { openingPath, practiceLine, weakLines } from '../src/practice/openings'
 import { type Pool, type Question, buildPool, collectOccurrences } from '../src/practice/questions'
 import { byUrl, fixtureAnalyses, games } from '../src/practice/testData'
@@ -267,6 +268,23 @@ test('進度可以匯出再匯入；存不進去時會說', async ({ page }) => 
   await page.getByRole('link', { name: /題新的/ }).click()
   await page.getByRole('button', { name: /直接看答案/ }).click()
   await expect(page.getByRole('alert')).toContainText('練習進度存不進這個瀏覽器')
+})
+
+test('practice.json 壞掉時照樣能練，而且壞的不會留在瀏覽器裡', async ({ page }) => {
+  // 每一題都少了原因，其他都對得上
+  const bundle = buildPracticeBundle(games, analyses)
+  const damaged = Object.fromEntries(
+    Object.entries(bundle.games).map(([url, row]) => [
+      url,
+      { ...row, occurrences: row.occurrences.map((one) => ({ ...one, reason: undefined })) },
+    ]),
+  )
+  await page.route('**/data/practice.json', (route) => route.fulfill({ json: { ...bundle, games: damaged } }))
+  await page.goto('./#/lab/new')
+  await current(page)
+  await page.getByRole('button', { name: /直接看答案/ }).click()
+  await expect(page.getByTestId('reason')).not.toBeEmpty()
+  expect(problems).toEqual([])
 })
 
 test('還沒有分析過的對局時，說明要先做什麼', async ({ page }) => {

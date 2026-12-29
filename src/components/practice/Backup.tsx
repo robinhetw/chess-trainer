@@ -25,7 +25,7 @@ export default function Backup() {
     }
     progressStore.update((current) => mergeProgress(current, imported))
     if (progressStore.getState().unsaved) setMessage('讀到了，但存不進這個瀏覽器。')
-    else setMessage(`已匯入，檔案裡有 ${Object.keys(imported.cards).length} 題的進度。`)
+    else setMessage(`已匯入，檔案裡有 ${new Set(imported.log.map(({ id }) => id)).size} 題的進度。`)
   }
 
   return (
