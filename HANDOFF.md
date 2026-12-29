@@ -17,9 +17,9 @@
 ## 最近做的
 
 1. 用 Dropbox 跨裝置同步（`src/sync/`）：已上線，使用者在手機上連結成功。
-2. 棋子移動的特效和聲音（`src/lib/sound.ts`、`src/lib/motion.ts`、`src/practice/demo.ts`）：包含選棋子的效果。聲音使用者聽過說可以。已 commit，還沒推上線。
-3. 今天的練習也跨裝置同步（`pickPlan`、`nextPlan`）：已 commit，還沒推上線。
-4. 最佳手的逐步說明和兩種走法比較（`src/practice/insight.ts`、`Compare.tsx`）：已 commit，還沒推上線。
+2. 棋子移動的特效和聲音（`src/lib/sound.ts`、`src/lib/motion.ts`、`src/practice/demo.ts`）：包含選棋子的效果。聲音使用者聽過說可以。2026-12-29 已上線。
+3. 今天的練習也跨裝置同步（`pickPlan`、`nextPlan`）：2026-12-29 已上線。
+4. 最佳手的逐步說明和兩種走法比較（`src/practice/insight.ts`、`Compare.tsx`）：2026-12-29 已上線。
 
 細節看 `DEVLOG.md` 最後四節。
 
