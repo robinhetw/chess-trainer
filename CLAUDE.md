@@ -23,3 +23,9 @@
 - 部署在 GitHub Pages，不能設定 COOP/COEP header。引擎只能用單執行緒 WASM，不可依賴 `SharedArrayBuffer`。
 - 第一期不做：開局互動課、殘局特訓、截圖 OCR、付費 LLM API、後端伺服器、登入系統。
 - `seed/` 是原始資料，不要修改。網站使用的資料放在 `public/data/`。
+
+## 本機資源
+- 這台電腦同時在跑別的專案（雷達的 Playwright 測試），不要搶 CPU。
+- 批次分析一律只用 1 個核心、一般優先權。
+- 開始批次分析前先看 CPU 負載，超過 70% 就先等，不要硬跑然後被判定當機。
+- 不寫 timeout 迴圈、不用 tail -F 一直等；分析跑完就結束程序。
