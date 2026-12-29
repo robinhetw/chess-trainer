@@ -1,5 +1,6 @@
+import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
-import { describeLine, netMaterial, playLine } from './lines'
+import { describeLine, exchange, netMaterial, playLine } from './lines'
 
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1'
 const G4 = {
@@ -66,10 +67,25 @@ describe('describeLine', () => {
 
   it('後面拿回來的，或線斷在換子途中說不準的，不說丟子', () => {
     // 先丟馬，後面又吃回一隻
-    const back = ['f3e5', 'c6e5', 'd2d4', 'e5g6', 'h2h3', 'g6e7', 'c1g5', 'a7a6', 'g5e7', 'h7h6', 'h3h4']
+    const back = ['f3e5', 'c6e5', 'd2d4', 'a7a6', 'd4e5', 'h7h6', 'h2h3', 'b7b6', 'a2a3', 'c7c6', 'b2b3']
     expect(describeLine(FEN, back, range).material).toEqual({ gained: ['p'], lost: [], promoted: [] })
     // 線斷在剛被吃掉的地方，不知道吃不吃得回來
     expect(describeLine(FEN, ['a2a3', 'a7a6', 'f3e5', 'c6e5'], range).material).toBeNull()
+  })
+
+  it('線斷掉的地方還有子等著被吃，會推翻結論的就不說（853547894 第 12 步 b4）', () => {
+    const fen = 'r1bq1rk1/4bppp/p2p1n2/1pp3N1/3pP3/NP1Q3P/P1PP1PP1/R3KB1R b KQ - 1 12'
+    // 最後 d5 同時捉馬和象，白方救不了兩個
+    const line = 'b5b4 a3c4 f8e8 e1c1 e7f8 h3h4 h7h6 f2f4 f6e4 g5e4 c8f5 d1e1 d6d5'
+    expect(describeLine(fen, line.split(' '), { min: 3, max: 5 })).toMatchObject({ rest: [], material: null })
+  })
+
+  it('同一格換子：只算合法、划算的吃法', () => {
+    // 兵保護的馬：皇后去吃會虧，兵去吃才賺
+    expect(exchange(new Chess('4k3/2p5/3n4/8/8/8/3Q4/4K3 w - - 0 1'), 'd6')).toBe(0)
+    expect(exchange(new Chess('4k3/2p5/3n4/4P3/8/8/3Q4/4K3 w - - 0 1'), 'd6')).toBe(3)
+    // 車被牽制住，不能去吃
+    expect(exchange(new Chess('4r1k1/8/8/8/8/8/n3R3/4K3 w - - 0 1'), 'a2')).toBe(0)
   })
 
   it('後面又少子的，不說打平（904642925 第 14 步 c3）', () => {

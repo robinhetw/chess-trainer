@@ -15,7 +15,7 @@ const analyses = JSON.parse(
 const games = new Map(summarizeAll(seedGames()).map((game) => [game.url, game]))
 
 type Input = ClaimInput & { id: string }
-const inputs = analyses.flatMap((analysis) => {
+const toInputs = (list: GameAnalysis[]) => list.flatMap((analysis) => {
   const { fens, moves } = replay(games.get(analysis.gameUrl)!)
   return analysis.marks
     .filter((mark) => mark.side === analysis.side)
@@ -37,6 +37,7 @@ const inputs = analyses.flatMap((analysis) => {
       }
     })
 })
+const inputs = toInputs(analyses)
 
 describe('真實對局的說明', () => {
   it('樣本夠多，而且是目前的規則跑出來的', () => {
@@ -58,6 +59,20 @@ describe('真實對局的說明', () => {
     // 確定真的有查到吃子的說法，不是全部略過
     expect(count['懲罰線的吃子']).toBeGreaterThan(20)
   })
+
+  it('網站上 88 盤的每個說明都對得起來', () => {
+    const { analyses: shipped } = JSON.parse(readFileSync('public/data/analyses.json', 'utf8')) as { analyses: GameAnalysis[] }
+    const all = toInputs(shipped)
+    expect(all.length).toBeGreaterThan(600)
+    expect(all.flatMap((input) => checkClaims(input).problems.map((problem) => `${input.id} ${problem}`))).toEqual([])
+    // 線斷掉的地方，馬和象同時被兵捉，救不了兩個，所以不能說少一隻馬
+    const fork = all.find(({ id }) => id === '853547894#24')!
+    expect(fork.text).not.toContain('少掉')
+    const facts = describeMark(fork.mark, fork.fenBefore, fork.punishPv[0])
+    const lie = fork.text.replace(/對手最強的回應是 Nc4[^。]*。/, '對手會走 Nc4。照這條線走到 Nxe4，你會少掉一隻馬，只吃到一個兵，子力分少 2。')
+    const rest = facts.punish.steps.slice(5, 10).map((step) => step.san)
+    expect(checkClaims({ ...fork, punish: facts.punish.steps.slice(0, 5).map((s) => s.san), punishRest: rest, text: lie }).problems.join()).toContain('站得住')
+  }, 180_000)
 
   const textOf = (id: string) => inputs.find((input) => input.id === id)!.text
 

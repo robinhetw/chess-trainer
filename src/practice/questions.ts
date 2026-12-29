@@ -1,14 +1,15 @@
+import { validateFen } from 'chess.js'
 import { replay } from '../engine/gameAnalyzer'
 import { describeMark, playLine } from '../engine/lines'
 import { INACCURACY_DROP, MISTAKE_DROP } from '../engine/scoring'
 import type { GameAnalysis, GameSummary, PositionEval, Score, Side } from '../types'
-import { OPENING_MOVES, type Reason, findReason, openingReason } from './reasons'
+import { CATEGORIES, type Category, OPENING_MOVES, type Reason, findReason, openingReason } from './reasons'
 
 /** 和最佳手差這麼多以內都算答對（centipawn） */
 export const ACCEPT_CP = 50
 
 /** 收題或理由的規則有改就加一，本機存的舊結果才會重算。 */
-export const COLLECT_VERSION = 2
+export const COLLECT_VERSION = 3
 
 /** 某一盤棋裡的一步錯棋。 */
 export interface Occurrence {
@@ -35,6 +36,65 @@ export interface Occurrence {
   reason: Reason
 }
 
+/** 要收哪幾步，只看分析結果，不用重走棋譜。 */
+function pliesToCollect(game: GameSummary, analysis: GameAnalysis): number[] {
+  const marks = new Map(analysis.marks.map((mark) => [mark.ply, mark]))
+  return game.moves.flatMap((_, i) => {
+    const mark = marks.get(i + 1)
+    if (mark && mark.side !== game.side) return []
+    if (mark && mark.severity !== 'inaccuracy') return [i + 1]
+    const drop = analysis.drops[i]
+    const limit = mark ? MISTAKE_DROP : INACCURACY_DROP
+    return i < OPENING_MOVES * 2 && drop > ACCEPT_CP && drop < limit ? [i + 1] : []
+  })
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+const isMove = (value: unknown) => typeof value === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(value)
+const isScore = (value: Score | undefined) =>
+  (value?.type === 'cp' || value?.type === 'mate') && Number.isFinite(value.value)
+
+/**
+ * 事先算好或以前存下來的題目還能不能用。欄位壞掉、少了題目，或和分析結果對不起來，都要重算。
+ * 只比對分析結果，不重走棋譜，所以很快。
+ */
+export function isIntact(list: unknown, game: GameSummary, analysis: GameAnalysis): list is Occurrence[] {
+  if (!Array.isArray(list) || !Array.isArray(analysis.drops)) return false
+  const allowed = new Set(pliesToCollect(game, analysis))
+  const plies = new Set<number>()
+  for (const one of list as (Partial<Occurrence> | null)[]) {
+    const ply = one?.ply
+    if (!one || ply === undefined || !allowed.has(ply) || plies.has(ply)) return false
+    plies.add(ply)
+    const mark = analysis.marks.find((row) => row.ply === ply)
+    const severity = mark && mark.severity !== 'inaccuracy' ? mark.severity : null
+    const matches =
+      one.id === `${game.url}#${ply}` &&
+      one.gameUrl === game.url &&
+      one.side === game.side &&
+      one.playedSan === game.moves[ply - 1] &&
+      one.best === (mark?.bestMove ?? analysis.bestMoves[ply - 1]) &&
+      one.drop === analysis.drops[ply - 1] &&
+      one.severity === severity
+    const readable =
+      isMove(one.played) &&
+      isText(one.bestSan) &&
+      isText(one.fen) &&
+      validateFen(one.fen).ok &&
+      one.fen.split(' ')[1] === (game.side === 'white' ? 'w' : 'b') &&
+      Number.isFinite(one.winLoss) &&
+      isScore(one.before) &&
+      isScore(one.after?.score) &&
+      Array.isArray(one.lines) &&
+      one.lines.every((line) => isMove(line?.move) && isScore(line.score)) &&
+      CATEGORIES.includes(one.reason?.category as Category) &&
+      isText(one.reason?.text)
+    if (!matches || !readable) return false
+  }
+  // 失誤一定會變成題目，一題都不能少
+  return analysis.marks.every((mark) => mark.side !== game.side || mark.severity === 'inaccuracy' || plies.has(mark.ply))
+}
+
 /**
  * 從一盤的分析結果找出自己走錯的地方：
  * - 失誤和嚴重失誤都收。還大幅領先、已經被降成小失誤的不收。
@@ -45,14 +105,7 @@ export interface Occurrence {
  */
 export function collectOccurrences(game: GameSummary, analysis: GameAnalysis): Occurrence[] {
   const marks = new Map(analysis.marks.map((mark) => [mark.ply, mark]))
-  const plies = game.moves.flatMap((_, i) => {
-    const mark = marks.get(i + 1)
-    if (mark && mark.side !== game.side) return []
-    if (mark && mark.severity !== 'inaccuracy') return [i + 1]
-    const drop = analysis.drops[i]
-    const limit = mark ? MISTAKE_DROP : INACCURACY_DROP
-    return i < OPENING_MOVES * 2 && drop > ACCEPT_CP && drop < limit ? [i + 1] : []
-  })
+  const plies = pliesToCollect(game, analysis)
   if (!plies.length) return []
 
   const { fens, moves } = replay({ ...game, moves: game.moves.slice(0, plies.at(-1)) })

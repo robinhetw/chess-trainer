@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js'
+import { Chess, type Square } from 'chess.js'
 import type { MoveMark, Score } from '../types'
 
 /**
@@ -139,14 +139,50 @@ function isPause(line: Position[], i: number): boolean {
   return !line[i].swaps || !line[i].chess.moves({ verbose: true }).some((move) => move.to === square)
 }
 
-/** 最後一步吃的子如果馬上吃得回來，每種吃法之後的子力分。 */
-function recaptures({ chess, san, swaps, net, me }: Position): number[] {
-  if (!swaps) return []
-  const square = san.replace(/=.|[+#]/g, '').slice(-2)
-  return chess
-    .moves({ verbose: true })
-    .filter((move) => move.to === square)
-    .map((move) => net + worth(count(new Chess(move.after), me)) - worth(count(chess, me)))
+const POINTS: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
+
+/** 輪到走的那方在這一格開始吃、雙方輪流吃回來，最多賺幾分。不吃是 0。故意不用 lines.ts 的算法。 */
+export function swapOff(fen: string, square: string): number {
+  const chess = new Chess(fen)
+  const gains = chess
+    .attackers(square as Square, chess.turn())
+    .flatMap((from) => chess.moves({ square: from, verbose: true }))
+    .filter((move) => move.to === square && move.captured && (!move.promotion || move.promotion === 'q'))
+    .map((move) => POINTS[move.captured!] + (move.promotion ? 8 : 0) - swapOff(move.after, square))
+  return Math.max(0, ...gains)
+}
+
+/** 換一方走。正在被將軍時不能換，回傳 null。 */
+function passTurn(fen: string): string | null {
+  if (new Chess(fen).isCheck()) return null
+  const parts = fen.split(' ')
+  parts[1] = parts[1] === 'w' ? 'b' : 'w'
+  parts[3] = '-'
+  return parts.join(' ')
+}
+
+/** 算過的局面記起來，同一條線會問好幾次 */
+const tails = new Map<string, [now: number, next: number]>()
+
+function targets(fen: string | null): number[] {
+  if (!fen) return []
+  const chess = new Chess(fen)
+  const enemies = chess.board().flat().filter((piece) => piece && piece.color !== chess.turn())
+  return enemies.map((piece) => swapOff(fen, piece!.square)).sort((a, b) => b - a)
+}
+
+/**
+ * 線斷掉的地方，淨分還可能變成多少。輪到走的那方可以馬上吃一個；
+ * 另一方同時盯著兩個子時，對手只救得了一個，另一個照樣會被吃。
+ */
+export function tailRange(fen: string, me: string, net: number): { low: number; high: number } {
+  let known = tails.get(fen)
+  if (!known) {
+    known = new Chess(fen).isGameOver() ? [0, 0] : [targets(fen)[0] ?? 0, targets(passTurn(fen))[1] ?? 0]
+    tails.set(fen, known)
+  }
+  const [now, next] = known
+  return fen.split(' ')[1] === me ? { low: net - next, high: net + now } : { low: net - now, high: net + next }
 }
 
 /** 結論下在第 length 步之後站不站得住：那裡要安靜，後面也不能推翻。 */
@@ -159,8 +195,9 @@ function stands(line: Position[], length: number): boolean {
   return line.every((later, i) => {
     if (i < length) return true
     if (i < line.length - 1) return !isPause(line, i) || agrees(later.net)
-    // 最後一步：現在就說得通，或馬上吃回來之後說得通
-    return agrees(later.net) || recaptures(later).some(agrees)
+    // 最後一步：接下來不管誰先吃，都還說得通
+    const { low, high } = tailRange(later.chess.fen(), later.me, later.net)
+    return at.net === 0 ? low >= -1 && high <= 1 : agrees(at.net < 0 ? high : low)
   })
 }
 
