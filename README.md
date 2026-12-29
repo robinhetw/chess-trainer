@@ -4,7 +4,7 @@ Robin（Chess.com：`RobinTWno1`）自己用的西洋棋復盤網站，純靜態
 
 網址：https://robinhetw.github.io/chess-trainer/
 
-目前做好的是對局總覽：積分、戰績、開局紅黑榜、精準度走勢、對局清單，從 Chess.com 補抓新對局，以及單盤復盤（用瀏覽器裡的 Stockfish 找失誤）。錯題本、局面快診還沒做。規格看 [SPEC.md](SPEC.md)，進度看 [DEVLOG.md](DEVLOG.md)。
+目前做好的是對局總覽：積分、戰績、開局紅黑榜、精準度走勢、對局清單，從 Chess.com 補抓新對局，單盤復盤（用瀏覽器裡的 Stockfish 找失誤），以及用自己的失誤出題的錯題本和今天的練習。練習進度可以用 Dropbox 跨裝置同步。局面快診還沒做。規格看 [SPEC.md](SPEC.md)，進度看 [DEVLOG.md](DEVLOG.md)。
 
 ## 在本機跑
 
@@ -32,7 +32,8 @@ npm run dev        # http://localhost:5173/chess-trainer/
 
 - `seed/`：最初的 119 盤，不要改，測試也用它。
 - `public/data/`：網站實際讀的資料，`analyses.json` 是預先分析好的結果。
-- 瀏覽器的 IndexedDB：同步來的新對局、分析結果和錯題都存在這裡，以後的複習進度也是。換瀏覽器或清掉網站資料就會不見。
+- 瀏覽器的 IndexedDB：同步來的新對局、分析結果都存在這裡。清掉網站資料就要重新抓、重新分析。
+- 瀏覽器的 localStorage：練習進度存在這裡，可以匯出、匯入，或用 Dropbox 同步。沒有備份或同步的話，換瀏覽器或清掉網站資料就會不見。
 
 ## Stockfish 授權
 
