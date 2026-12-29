@@ -4,9 +4,9 @@ import { isCurrent } from '../engine/gameAnalyzer'
 import { db } from '../store/db'
 import type { GameAnalysis, GameSummary } from '../types'
 import { loadPracticeBundle, precomputed } from './bundle'
-import { idsOf } from './select'
-import { progressStore, shareCards } from './store'
-import { COLLECT_VERSION, type Occurrence, type Pool, buildPool, collectOccurrences, isIntact } from './questions'
+import { toDay } from './schedule'
+import { addPositions, progressStore } from './store'
+import { COLLECT_VERSION, type Occurrence, type Pool, buildPool, collectOccurrences, isIntact, positionKey } from './questions'
 
 const CACHE_KEY = 'practiceOccurrences'
 
@@ -82,7 +82,10 @@ export function usePool(games: GameSummary[], analysesReady: boolean): Pool | nu
     loadPool(games, analyses, controller.signal).then(
       (next) => {
         if (!next || controller.signal.aborted) return
-        progressStore.update((progress) => shareCards(progress, next.questions.map(idsOf)))
+        const positions = new Map(
+          next.questions.flatMap((q) => q.occurrences.map((one) => [one.id, positionKey(one.fen)] as const)),
+        )
+        progressStore.update((progress) => addPositions(progress, positions, toDay(new Date())))
         setPool(next)
       },
       (error: unknown) => {

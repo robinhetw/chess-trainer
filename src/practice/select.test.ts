@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Occurrence, buildPool } from './questions'
+import { type Occurrence, buildPool, positionKey } from './questions'
 import type { Category } from './reasons'
 import { cardOf, dueQuestions, newQuestions, pickNew } from './select'
 import { EMPTY_PROGRESS, recordAnswer } from './store'
@@ -44,8 +44,8 @@ it('到期的照拖了多久排；還沒到期的、小偏離沒做過的都不�
   const list = [1, 2, 3].map(() => make(latest, 0.3))
   const small = make(latest, 0, 'opening', { severity: null })
   const pool = poolOf([...list, small])
-  let progress = recordAnswer(EMPTY_PROGRESS, [list[1].id], false, '2026-12-28')
-  progress = recordAnswer(progress, [list[0].id], false, '2026-12-27')
+  let progress = recordAnswer(EMPTY_PROGRESS, [list[0].id], false, '2026-12-27')
+  progress = recordAnswer(progress, [list[1].id], false, '2026-12-28')
   const ids = (day: string) => dueQuestions(pool, progress, day).map((q) => q.id)
   expect(ids('2026-12-28')).toEqual([list[0].id])
   expect(ids('2026-12-29')).toEqual([list[0].id, list[1].id])
@@ -62,4 +62,7 @@ it('合併的題目用哪一次的 id 記的進度都認得', () => {
   for (const { id } of question.occurrences) {
     expect(cardOf(recordAnswer(EMPTY_PROGRESS, [id], true, '2026-12-28'), question)?.streak).toBe(1)
   }
+  // 別台裝置記的，這台沒有那盤棋，靠局面認得
+  const other = recordAnswer(EMPTY_PROGRESS, ['elsewhere#9'], true, '2026-12-28', positionKey(fen))
+  expect(cardOf(other, question)?.streak).toBe(1)
 })

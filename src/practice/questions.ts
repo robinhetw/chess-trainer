@@ -156,7 +156,7 @@ export interface Question {
 }
 
 /** 同一個局面：擺法、輪誰走、入堡權、吃過路兵都一樣，不管是第幾步。 */
-const positionKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ')
+export const positionKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ')
 
 export interface Pool {
   questions: Question[]

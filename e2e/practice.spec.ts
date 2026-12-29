@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { buildPracticeBundle } from '../src/practice/bundle'
 import { openingPath, practiceLine, weakLines } from '../src/practice/openings'
-import { type Pool, type Question, buildPool, collectOccurrences } from '../src/practice/questions'
+import { type Pool, type Question, buildPool, collectOccurrences, positionKey } from '../src/practice/questions'
 import { byUrl, fixtureAnalyses, games } from '../src/practice/testData'
 import type { GameAnalysis } from '../src/types'
 import { bundledData } from './data'
@@ -90,7 +90,7 @@ test('錯題本：題數對得上，答對會說明，隔天再出，重新整�
 
 test('答錯：揭曉當時走的、最佳手、分差、原因，明天再出；連回原本那一步', async ({ page }) => {
   await page.goto('./#/lab/new')
-  const { id, main } = await current(page)
+  const { id, fen, main } = await current(page)
   await play(page, main.played)
   const answer = page.getByRole('region', { name: '答案' })
   await expect(answer.getByRole('heading', { name: '這步不對' })).toBeVisible()
@@ -100,7 +100,7 @@ test('答錯：揭曉當時走的、最佳手、分差、原因，明天再出�
   await expect(answer.getByTestId('reason')).toHaveText(main.reason.text)
   await expect(answer).toContainText('下次 12/30 再考你。')
   await expect(board(page).locator('marker')).toHaveCount(2)
-  expect((await progress(page)).cards[id]).toEqual({ streak: 0, due: '2026-12-30', last: '2026-12-29' })
+  expect((await progress(page)).cards[positionKey(fen)]).toEqual({ streak: 0, due: '2026-12-30', last: '2026-12-29' })
 
   const opened = page.waitForEvent('popup')
   await answer.getByRole('link', { name: /看原本那盤/ }).click()
@@ -270,6 +270,32 @@ test('進度可以匯出再匯入；存不進去時會說', async ({ page }) => 
   await expect(page.getByRole('alert')).toContainText('練習進度存不進這個瀏覽器')
 })
 
+test('舊格式的進度打開就接得上，合併另一台的紀錄後照全部作答重算', async ({ page }) => {
+  const question = pool.questions.find((q) => q.isMistake)!
+  const row = (day: string, correct: boolean) => ({ id: question.id, day, correct })
+  const card = { streak: 1, due: '2026-12-29', last: '2026-12-28' }
+  const old = JSON.stringify({ cards: { [question.id]: card }, log: [row('2026-12-28', true)], reviewed: {}, plan: null })
+  await page.addInitScript(([key, text]) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, text)
+  }, [KEY, old])
+  await page.goto('./#/lab')
+  await expect(page.getByRole('link', { name: '複習到期的 1 題' })).toBeVisible()
+  const key = positionKey(question.fen)
+  await expect.poll(async () => (await progress(page)).cards).toEqual({ [key]: card })
+  expect(await page.evaluate((k) => localStorage.getItem(`${k}:before-v2`), KEY)).toBe(old)
+
+  const other = { cards: {}, log: [row('2026-12-29', false), row('2027-01-05', true)], reviewed: {}, plan: null }
+  await page.getByLabel('匯入進度').setInputFiles({
+    name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(other)),
+  })
+  await expect(page.getByText('今天沒有到期的題目')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('有 1 筆作答的日期比今天還晚')
+  const saved = await progress(page)
+  expect(saved.cards[key]).toEqual({ streak: 0, due: '2026-12-30', last: '2026-12-29' })
+  expect(saved.log).toHaveLength(3)
+  expect(problems).toEqual([])
+})
+
 test('practice.json 壞掉時照樣能練，而且壞的不會留在瀏覽器裡', async ({ page }) => {
   // 每一題都少了原因，其他都對得上
   const bundle = buildPracticeBundle(games, analyses)
@@ -315,7 +341,7 @@ test('練這條提早答對：說明只算進答對率，下次的日期不變',
     '還沒到複習的日子，這次只算進答對率。一樣 1/2 再考你。',
   )
   const saved = await progress(page)
-  expect(saved.cards[question.id]).toEqual({ streak: 2, due: '2027-01-02', last: '2026-12-31' })
+  expect(saved.cards[positionKey(question.fen)]).toEqual({ streak: 2, due: '2027-01-02', last: '2026-12-31' })
   expect(saved.log).toHaveLength(3)
 })
 

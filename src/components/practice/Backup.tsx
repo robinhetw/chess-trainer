@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { toDay } from '../../practice/schedule'
-import { mergeProgress, parseProgress, progressStore } from '../../practice/store'
+import { formatProgress, mergeProgress, parseProgress, progressStore } from '../../practice/store'
 
 const button = 'rounded-md border border-line px-3 py-2 text-sm font-medium hover:border-board'
 
 function download() {
-  const text = JSON.stringify(progressStore.getState().progress)
+  const text = formatProgress(progressStore.getState().progress)
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
   const link = document.createElement('a')
   link.href = url
@@ -18,12 +18,13 @@ export default function Backup() {
   const [message, setMessage] = useState('')
 
   async function load(file: File) {
-    const imported = parseProgress(await file.text().catch(() => ''))
+    const today = toDay(new Date())
+    const imported = parseProgress(await file.text().catch(() => ''), today)
     if (!imported) {
       setMessage('這個檔案不是練習進度，沒有匯入。')
       return
     }
-    progressStore.update((current) => mergeProgress(current, imported))
+    progressStore.update((current) => mergeProgress(current, imported, today))
     if (progressStore.getState().unsaved) setMessage('讀到了，但存不進這個瀏覽器。')
     else setMessage(`已匯入，檔案裡有 ${new Set(imported.log.map(({ id }) => id)).size} 題的進度。`)
   }

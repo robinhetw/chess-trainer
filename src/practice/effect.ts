@@ -3,7 +3,7 @@ import { cardOf } from './select'
 import type { Pool } from './questions'
 import { CATEGORIES, type Category } from './reasons'
 import { type Day, addDays, isMastered } from './schedule'
-import type { Progress } from './store'
+import { type Progress, dailyAnswers } from './store'
 
 export interface Accuracy {
   answered: number
@@ -13,7 +13,7 @@ export interface Accuracy {
 /** 含今天在內最近幾天的作答。每題每天只算第一次。 */
 export function accuracySince({ log }: Progress, today: Day, days: number): Accuracy {
   const from = addDays(today, 1 - days)
-  const rows = log.filter((row) => row.day >= from && row.day <= today)
+  const rows = dailyAnswers(log).filter((row) => row.day >= from && row.day <= today)
   return { answered: rows.length, correct: rows.filter((row) => row.correct).length }
 }
 

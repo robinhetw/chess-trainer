@@ -6,7 +6,7 @@ import { describeError } from '../../lib/errors'
 import { SIDE_LABEL } from '../../lib/labels'
 import { cardOf, idsOf } from '../../practice/select'
 import { type Judgement, judgeStored, judgeWithEngine } from '../../practice/judge'
-import type { Pool, Question } from '../../practice/questions'
+import { type Pool, type Question, positionKey } from '../../practice/questions'
 import { formatDay, isEarly, toDay } from '../../practice/schedule'
 import { progressStore, recordAnswer } from '../../practice/store'
 import AskBoard from './AskBoard'
@@ -111,7 +111,7 @@ function QuestionView(props: {
     const today = toDay(new Date())
     const before = cardOf(progressStore.getState().progress, question)
     progressStore.update((progress) =>
-      recordAnswer(progress, idsOf(question), judgement.correct, today),
+      recordAnswer(progress, idsOf(question), judgement.correct, today, positionKey(question.fen)),
     )
     const due = formatDay(cardOf(progressStore.getState().progress, question)!.due)
     if (before?.last === today) return `這題今天答過了，這次不算進紀錄。下次 ${due} 再考你。`

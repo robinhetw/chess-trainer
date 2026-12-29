@@ -1,7 +1,7 @@
 import { reviewFirst } from '../lib/stats'
 import type { GameSummary, Side } from '../types'
 import { practiceLine, weakLines } from './openings'
-import { type Pool, type Question, questionIndex } from './questions'
+import { type Pool, type Question, positionKey, questionIndex } from './questions'
 import type { Day } from './schedule'
 import { cardOf, dueQuestions, idsOf, newQuestions, pickNew } from './select'
 import type { DailyPlan, Progress } from './store'
@@ -102,8 +102,8 @@ export function planStatus(
   }
   const mistakes = status(plan.mistakes)
   /** 今天以前就做過的是複習，其他是新題 */
-  const seen = new Set(progress.log.filter((row) => row.day < today).map((row) => row.id))
-  const due = mistakes.questions.filter((q) => idsOf(q).some((id) => seen.has(id))).length
+  const seen = new Set(progress.log.filter((row) => row.day < today).flatMap((row) => [row.id, row.position]))
+  const due = mistakes.questions.filter((q) => [positionKey(q.fen), ...idsOf(q)].some((key) => seen.has(key))).length
 
   let opening: PlanStatus['opening'] = null
   if (plan.opening) {

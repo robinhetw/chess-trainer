@@ -1,17 +1,23 @@
 import { useSyncExternalStore } from 'react'
 import type { Side } from '../types'
-import { type CardState, type Day, addDays, grade } from './schedule'
+import { type CardState, type Day, addDays, grade, toDay } from './schedule'
 
 /** 練習進度放 localStorage，清除瀏覽器資料就會不見，所以可以匯出備份。 */
 export const PROGRESS_KEY = 'chess-trainer:practice:v1'
 /** 讀不懂的舊紀錄搬到這裡，不直接蓋掉 */
 export const BROKEN_KEY = `${PROGRESS_KEY}:broken`
+/** 換成新格式之前的那份，原封不動留著 */
+export const OLD_KEY = `${PROGRESS_KEY}:before-v2`
+/** 存檔格式或複習規則有改就加一。複習進度是重算的，改規則會連舊題的日期一起變。 */
+export const PROGRESS_VERSION = 2
 
 export interface Attempt {
   /** 題目的 id */
   id: string
   day: Day
   correct: boolean
+  /** 題目的局面，見 positionKey。id 不同但局面一樣就是同一題。舊紀錄沒有，載入題目時補上 */
+  position?: string
 }
 
 /** 今天要做的三件事。當天第一次算好就存起來，重新整理也不會換題。 */
@@ -23,8 +29,9 @@ export interface DailyPlan {
 }
 
 export interface Progress {
+  /** 從 log 算出來的，不要直接改。用局面當鍵，不知道局面的用 id */
   cards: Record<string, CardState>
-  /** 每題每天只記第一次作答，由舊到新 */
+  /** 唯一的依據。每題每天只記第一次作答，由舊到新 */
   log: Attempt[]
   /** 復盤過的對局 → 哪一天看完的 */
   reviewed: Record<string, Day>
@@ -40,18 +47,12 @@ const isDay = (value: unknown): value is Day =>
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText)
 
-function isCard(value: unknown): value is CardState {
-  return (
-    isObject(value) &&
-    Number.isInteger(value.streak) &&
-    (value.streak as number) >= 0 &&
-    isDay(value.due) &&
-    isDay(value.last)
-  )
-}
-
 const isAttempt = (value: unknown): value is Attempt =>
-  isObject(value) && isText(value.id) && isDay(value.day) && typeof value.correct === 'boolean'
+  isObject(value) &&
+  isText(value.id) &&
+  isDay(value.day) &&
+  typeof value.correct === 'boolean' &&
+  (value.position === undefined || isText(value.position))
 
 function isPlan(value: unknown): value is DailyPlan {
   if (!isObject(value) || !isDay(value.day) || !isTexts(value.mistakes)) return false
@@ -66,8 +67,33 @@ function isPlan(value: unknown): value is DailyPlan {
   )
 }
 
-/** 整份看不懂回傳 null；只有幾筆壞掉就丟掉那幾筆。 */
-export function parseProgress(text: string): Progress | null {
+/** 同一題同一天的作答收成一筆，有一次答錯就算答錯。由舊到新。 */
+export function dailyAnswers(log: Attempt[]): { key: string; day: Day; correct: boolean }[] {
+  const positions = new Map(log.flatMap(({ id, position }) => (position ? [[id, position] as const] : [])))
+  const rows = new Map<string, { key: string; day: Day; correct: boolean }>()
+  for (const { id, day, correct, position } of log) {
+    const key = position ?? positions.get(id) ?? id
+    const row = rows.get(`${day} ${key}`)
+    rows.set(`${day} ${key}`, { key, day, correct: correct && (row?.correct ?? true) })
+  }
+  return [...rows.values()].sort((a, b) => a.day.localeCompare(b.day))
+}
+
+/** 照作答紀錄從頭算一次複習進度。日期比今天晚的先不算，等到那天才算。 */
+function withCards(progress: Progress, today: Day): Progress {
+  const cards = new Map<string, CardState>()
+  for (const { key, day, correct } of dailyAnswers(progress.log)) {
+    if (day <= today) cards.set(key, grade(cards.get(key), correct, day))
+  }
+  return { ...progress, cards: Object.fromEntries(cards) }
+}
+
+/** 存檔和匯出用的文字。 */
+export const formatProgress = (progress: Progress) =>
+  JSON.stringify({ version: PROGRESS_VERSION, ...progress })
+
+/** 整份看不懂回傳 null；只有幾筆壞掉就丟掉那幾筆。檔案裡的 cards 不採用，一律重算。 */
+export function parseProgress(text: string, today: Day): Progress | null {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -75,66 +101,85 @@ export function parseProgress(text: string): Progress | null {
     return null
   }
   if (!isObject(raw) || !isObject(raw.cards) || !Array.isArray(raw.log)) return null
-  const pick = <T>(rows: unknown, ok: (value: unknown) => value is T): Record<string, T> =>
-    isObject(rows)
-      ? Object.fromEntries(Object.entries(rows).filter((row): row is [string, T] => ok(row[1])))
-      : {}
-  return {
-    cards: pick(raw.cards, isCard),
-    log: raw.log.filter(isAttempt),
-    reviewed: pick(raw.reviewed, isDay),
-    plan: isPlan(raw.plan) ? raw.plan : null,
-  }
+  if (raw.version !== undefined && raw.version !== PROGRESS_VERSION) return null
+  const reviewed = isObject(raw.reviewed) ? Object.entries(raw.reviewed) : []
+  return withCards(
+    {
+      cards: {},
+      log: raw.log.filter(isAttempt),
+      reviewed: Object.fromEntries(reviewed.filter((row): row is [string, Day] => isDay(row[1]))),
+      plan: isPlan(raw.plan) ? raw.plan : null,
+    },
+    today,
+  )
 }
 
-/** 兩份進度合在一起：每題留比較晚作答的，作答紀錄同一題同一天只留一筆。 */
-export function mergeProgress(a: Progress, b: Progress): Progress {
-  const cards = { ...a.cards }
-  for (const [id, card] of Object.entries(b.cards)) {
-    if (!cards[id] || card.last > cards[id].last) cards[id] = card
+/**
+ * 兩份進度合在一起，誰先誰後結果都一樣，重複合併也不會變。
+ * 作答紀錄全部留著，同一天的結果不同就算答錯；復盤留比較早的日期；今天的安排留 a 的。
+ */
+export function mergeProgress(a: Progress, b: Progress, today: Day): Progress {
+  const log = new Map<string, Attempt>()
+  for (const row of [...a.log, ...b.log]) {
+    const key = `${row.day} ${row.id}`
+    const same = log.get(key)
+    const position = [row.position, same?.position].filter((one) => one !== undefined).sort()[0]
+    log.set(key, {
+      id: row.id,
+      day: row.day,
+      correct: row.correct && (same?.correct ?? true),
+      ...(position !== undefined && { position }),
+    })
   }
-  const log = new Map([...b.log, ...a.log].map((row) => [`${row.day} ${row.id}`, row]))
-  return {
-    cards,
-    log: [...log.values()].sort((x, y) => x.day.localeCompare(y.day)),
-    reviewed: { ...b.reviewed, ...a.reviewed },
-    plan: a.plan,
+  const reviewed = { ...a.reviewed }
+  for (const [url, day] of Object.entries(b.reviewed)) {
+    if (!reviewed[url] || day < reviewed[url]) reviewed[url] = day
   }
+  return withCards(
+    {
+      cards: {},
+      log: [...log.values()].sort((x, y) => x.day.localeCompare(y.day) || (x.id < y.id ? -1 : 1)),
+      reviewed,
+      plan: a.plan,
+    },
+    today,
+  )
 }
 
-/** 同一題可能有好幾個 id（不同盤下到同一個局面），用最後作答的那個。 */
-export function findCard(cards: Progress['cards'], ids: string[]): CardState | undefined {
-  return ids
-    .map((id) => cards[id])
+/** 還沒補上局面的舊紀錄用 id 找。同一題可能有好幾個 id，用最後作答的那個。 */
+export function findCard(cards: Progress['cards'], keys: string[]): CardState | undefined {
+  return keys
+    .map((key) => cards[key])
     .filter((card) => card !== undefined)
     .sort((a, b) => b.last.localeCompare(a.last))[0]
 }
 
 /**
- * 記一次作答。今天已經答過這題就不動，第一次的結果才算數。ids 的第一個是題目自己的 id。
- * 進度每個 id 都存一份：重新分析後最早那次不見了，題目會換 id，進度才不會跟著不見。
+ * 記一次作答。今天已經答過這題就不動，第一次的結果才算數。
+ * ids 是這題所有的 id，第一個是題目自己的。沒給 position 就只認 id。
  */
-export function recordAnswer(progress: Progress, ids: string[], correct: boolean, today: Day): Progress {
-  const card = findCard(progress.cards, ids)
-  if (card?.last === today) return progress
-  const [id] = ids
-  const next = grade(card, correct, today)
-  return {
-    ...progress,
-    cards: { ...progress.cards, ...Object.fromEntries(ids.map((one) => [one, next])) },
-    log: [...progress.log, { id, day: today, correct }],
-  }
+export function recordAnswer(
+  progress: Progress,
+  ids: string[],
+  correct: boolean,
+  today: Day,
+  position?: string,
+): Progress {
+  const isSame = (row: Attempt) =>
+    ids.includes(row.id) || (position !== undefined && row.position === position)
+  if (progress.log.some((row) => row.day === today && isSame(row))) return progress
+  const row: Attempt = { id: ids[0], day: today, correct, ...(position !== undefined && { position }) }
+  return withCards({ ...progress, log: [...progress.log, row] }, today)
 }
 
-/** 以前的進度只存在題目自己的 id 底下，補到同一題的其他 id。沒有要補的就回傳原本那份。 */
-export function shareCards(progress: Progress, questions: string[][]): Progress {
-  const added: Progress['cards'] = {}
-  for (const ids of questions) {
-    if (ids.length < 2) continue
-    const card = findCard(progress.cards, ids)
-    if (card) for (const id of ids) if (progress.cards[id]?.last !== card.last) added[id] = card
-  }
-  return Object.keys(added).length ? { ...progress, cards: { ...progress.cards, ...added } } : progress
+/** 替舊紀錄補上局面。positions 是 id → 局面。沒有要補的就回傳原本那份，找不到的原樣留著。 */
+export function addPositions(progress: Progress, positions: Map<string, string>, today: Day): Progress {
+  const missing = (row: Attempt) => row.position === undefined && positions.has(row.id)
+  if (!progress.log.some(missing)) return progress
+  const log = progress.log.map((row) =>
+    missing(row) ? { ...row, position: positions.get(row.id)! } : row,
+  )
+  return withCards({ ...progress, log }, today)
 }
 
 export interface ProgressState {
@@ -151,10 +196,12 @@ export class ProgressStore {
   private state: ProgressState
   private readonly listeners = new Set<() => void>()
   private readonly storage: () => Storage
+  private readonly today: () => Day
 
   /** 有些瀏覽器設定連讀 localStorage 都會丟錯，所以每次用到才拿。 */
-  constructor(storage: () => Storage = () => localStorage) {
+  constructor(storage: () => Storage = () => localStorage, today = () => toDay(new Date())) {
     this.storage = storage
+    this.today = today
     this.state = this.read()
   }
 
@@ -190,19 +237,26 @@ export class ProgressStore {
     } catch (error) {
       console.warn('讀不到練習紀錄', error)
     }
-    const progress = text === null ? EMPTY_PROGRESS : parseProgress(text)
+    const progress = text === null ? EMPTY_PROGRESS : parseProgress(text, this.today())
     if (progress) return { progress, unsaved: false, broken: false }
+    this.keep(BROKEN_KEY, text!)
+    return { progress: EMPTY_PROGRESS, unsaved: false, broken: true }
+  }
+
+  private keep(key: string, text: string): void {
     try {
-      this.storage().setItem(BROKEN_KEY, text!)
+      this.storage().setItem(key, text)
     } catch {
       // 連備份都存不下就算了
     }
-    return { progress: EMPTY_PROGRESS, unsaved: false, broken: true }
   }
 
   private write(progress: Progress): boolean {
     try {
-      this.storage().setItem(PROGRESS_KEY, JSON.stringify(progress))
+      const old = this.storage().getItem(PROGRESS_KEY)
+      // 新格式一定是 version 開頭。只備份第一次換格式前的那份
+      if (old && !old.startsWith('{"version":') && !this.storage().getItem(OLD_KEY)) this.keep(OLD_KEY, old)
+      this.storage().setItem(PROGRESS_KEY, formatProgress(progress))
       return true
     } catch (error) {
       console.warn('練習紀錄存不進瀏覽器', error)

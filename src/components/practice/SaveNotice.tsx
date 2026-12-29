@@ -1,9 +1,19 @@
 import { useProgress } from '../../practice/store'
+import { useToday } from '../../practice/useToday'
 
-/** 練習進度存不進去或壞掉時的說明，平常不會出現。 */
+/** 練習進度存不進去或壞掉、或作答日期不對時的說明，平常不會出現。 */
 export default function SaveNotice() {
-  const { unsaved, broken } = useProgress()
-  if (!unsaved && !broken) return null
+  const { unsaved, broken, progress } = useProgress()
+  const today = useToday()
+  const future = progress.log.filter((row) => row.day > today).length
+  if (!unsaved && !broken) {
+    if (!future) return null
+    return (
+      <p role="alert" className="rounded-lg border border-line bg-card p-3 text-sm">
+        有 {future} 筆作答的日期比今天還晚，等到那天才會算進複習。檢查一下這台和其他裝置的日期對不對。
+      </p>
+    )
+  }
   return (
     <p role="alert" className="rounded-lg border border-loss bg-card p-3 text-sm text-loss">
       {unsaved

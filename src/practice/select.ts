@@ -1,4 +1,4 @@
-import type { Pool, Question } from './questions'
+import { type Pool, type Question, positionKey } from './questions'
 import type { Category } from './reasons'
 import { type Day, isDue } from './schedule'
 import { type Progress, findCard } from './store'
@@ -14,7 +14,7 @@ export const idsOf = (question: Question): string[] => [
   ...question.occurrences.map((one) => one.id).filter((id) => id !== question.id),
 ]
 export const cardOf = (progress: Progress, question: Question) =>
-  findCard(progress.cards, idsOf(question))
+  progress.cards[positionKey(question.fen)] ?? findCard(progress.cards, idsOf(question))
 
 /** 到期的題目，拖最久的在前面。練開局時答過的小失誤也會回來。 */
 export function dueQuestions({ questions }: Pool, progress: Progress, today: Day): Question[] {
