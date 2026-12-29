@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { playLine } from '../../engine/lines'
+import { type LineStep, playLine } from '../../engine/lines'
 import { EngineCancelledError, StockfishEngine } from '../../engine/stockfishWorker'
 import { describeError } from '../../lib/errors'
 import { SIDE_LABEL } from '../../lib/labels'
+import { prefersStill } from '../../lib/motion'
+import { play, playMove } from '../../lib/sound'
+import { demoSteps, storedReply, useAnalyses } from '../../practice/demo'
 import { cardOf, idsOf } from '../../practice/select'
 import { type Judgement, judgeStored, judgeWithEngine } from '../../practice/judge'
 import { type Pool, type Question, positionKey } from '../../practice/questions'
@@ -15,6 +18,12 @@ import Reveal from './Reveal'
 const GREEN = '#1f8f4e'
 const RED = '#d32f30'
 const BLUE = '#257de0'
+
+/** 演後續時每一步停多久，最後一步多停一下 */
+const STEP_MS = 1000
+const LAST_MS = 1600
+/** 重看時，先讓棋子回到原位再開始 */
+const START_MS = 500
 
 const primary = 'w-full rounded-md bg-board px-4 py-3 font-medium text-white hover:bg-board/90'
 const secondary =
@@ -93,6 +102,9 @@ function QuestionView(props: {
   const { question, games, title, position, intro, hint, isLast, onNext } = props
   const { fen, side, main } = question
   const [phase, setPhase] = useState<Phase>({ kind: 'ask' })
+  /** 正在棋盤上演的後續，at 是走到第幾步 */
+  const [demo, setDemo] = useState<{ steps: LineStep[]; at: number } | null>(null)
+  const analyses = useAnalyses(question)
   const engine = useRef<StockfishEngine | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
@@ -103,8 +115,21 @@ function QuestionView(props: {
   }
   useEffect(() => stopEngine, [])
   useEffect(() => {
-    if (phase.kind === 'shown') heading.current?.focus()
+    // 棋盤要演後續，不要因為移動焦點就捲走
+    if (phase.kind === 'shown') heading.current?.focus({ preventScroll: true })
   }, [phase.kind])
+  useEffect(() => {
+    if (!demo) return
+    const next = demo.steps[demo.at]
+    const timer = setTimeout(
+      () => {
+        if (next) playMove(next.san)
+        setDemo(next ? { ...demo, at: demo.at + 1 } : null)
+      },
+      !next ? LAST_MS : demo.at ? STEP_MS : START_MS,
+    )
+    return () => clearTimeout(timer)
+  }, [demo])
 
   /** 記下這次的結果，回傳什麼時候再考的說明。 */
   function record(judgement: Judgement): string {
@@ -121,7 +146,17 @@ function QuestionView(props: {
     return `下次 ${due} 再考你。`
   }
 
+  /** 走 uci 之後會怎樣。沒有資料時只有那一步。 */
+  const stepsAfter = (uci: string, reply?: string[]) =>
+    demoSteps(fen, uci, reply ?? storedReply(question, analyses, uci))
+
   function show(move: string | null, judgement: Judgement) {
+    play(judgement.correct ? 'correct' : 'wrong', move ? 0.25 : 0)
+    if (move && judgement.how !== 'self' && !prefersStill()) {
+      // 答對只看自己那步走完，答錯就演對手怎麼應對
+      const steps = judgement.correct ? playLine(fen, [move]) : stepsAfter(move, judgement.reply)
+      setDemo({ steps, at: 1 })
+    }
     setPhase({ kind: 'shown', move, judgement, note: record(judgement) })
   }
 
@@ -146,14 +181,18 @@ function QuestionView(props: {
 
   const shown = phase.kind === 'shown' ? phase : null
   const move = phase.kind === 'ask' ? null : phase.move
-  const boardFen = !shown && move ? playLine(fen, [move])[0].fen : fen
+  const step = demo ? (demo.steps[demo.at - 1] ?? null) : !shown && move ? playLine(fen, [move])[0] : null
+  const boardFen = step?.fen ?? fen
+  /** 揭曉後可以再看一次的：這次走錯的那步，不然就是當時走的 */
+  const replayMove = shown?.move && shown.judgement?.correct === false ? shown.move : main.played
+  const replay = shown && !demo ? stepsAfter(replayMove, replayMove === shown.move ? shown.judgement?.reply : undefined) : []
   const arrow = (uci: string, color: string) => ({
     startSquare: uci.slice(0, 2),
     endSquare: uci.slice(2, 4),
     color,
   })
   const isOwnMove = move !== null && move !== main.best && move !== main.played
-  const arrows = shown
+  const arrows = shown && !demo
     ? [
         arrow(main.best, GREEN),
         arrow(main.played, RED),
@@ -173,17 +212,43 @@ function QuestionView(props: {
             fen={boardFen}
             side={side}
             active={phase.kind === 'ask'}
-            onMove={(uci) => void answer(uci)}
+            onMove={(uci) => {
+              playMove(playLine(fen, [uci])[0].san)
+              void answer(uci)
+            }}
             arrows={arrows}
+            last={step && { uci: step.uci, captured: step.captured !== null, step: demo?.at ?? 1 }}
             description={
               shown
                 ? `答案：最佳手 ${main.bestSan}，你當時走 ${main.playedSan}`
                 : `題目的局面，${SIDE_LABEL[side]}，輪到你走`
             }
           />
-          {shown && (
+          {shown && !demo && (
             <p className="mt-2 text-sm text-muted">
               綠箭頭是最佳手，紅箭頭是你當時走的{isOwnMove && '，藍箭頭是你這次走的'}。
+              {replay.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setDemo({ steps: replay, at: 0 })}
+                  className="ml-2 text-board underline"
+                >
+                  演一次走 {replay[0].san} 之後會怎樣
+                </button>
+              )}
+            </p>
+          )}
+          {demo && (
+            <p className="mt-2 text-sm" data-testid="demo">
+              {step ? `${step.side === side ? '你' : '對手'}走 ${step.san}` : '從這裡開始'}
+              {demo.steps.length > 1 && (
+                <>
+                  <span className="text-muted">（引擎算的後續）</span>
+                  <button type="button" onClick={() => setDemo(null)} className="ml-2 text-board underline">
+                    跳過
+                  </button>
+                </>
+              )}
             </p>
           )}
         </div>

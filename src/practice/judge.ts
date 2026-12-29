@@ -17,6 +17,8 @@ export interface Judgement {
   how: 'best' | 'tied' | 'near' | 'worse' | 'game' | 'gaveUp' | 'self'
   /** near 和 worse 才有，白方角度 */
   scores?: { best: Score; answer: Score }
+  /** 當場用引擎算的才有：走了這步之後的分析線，UCI，第一步是對手 */
+  reply?: string[]
 }
 
 /** 不用引擎就判斷得出來的。判斷不出來是 null。 */
@@ -45,7 +47,8 @@ export async function judgeWithEngine(
     { depth: DEPTH, multiPv: 1 },
   )
   const [best] = topLines
-  return best.moves[0] === move ? { correct: true, how: 'tied' } : compare(best.score, played.score, side)
+  if (best.moves[0] === move) return { correct: true, how: 'tied' }
+  return { ...compare(best.score, played.score, side), reply: played.moves.slice(1) }
 }
 
 function compare(best: Score, answer: Score, side: Side): Judgement {

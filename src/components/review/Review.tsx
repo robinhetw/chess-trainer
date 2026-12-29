@@ -4,6 +4,7 @@ import { type Replay, replay } from '../../engine/gameAnalyzer'
 import { describeMark } from '../../engine/lines'
 import { describeError } from '../../lib/errors'
 import { SEVERITY_LABEL, SEVERITY_SIGN } from '../../lib/explain'
+import { play, playMove } from '../../lib/sound'
 import type { GameAnalysis, GameSummary, PositionEval } from '../../types'
 import AnalysisStatus from './AnalysisStatus'
 import EvalGraph from './EvalGraph'
@@ -72,8 +73,20 @@ function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & 
   const active = line && lines ? { ...line, steps: lines[line.kind] } : null
 
   function goTo(target: number) {
+    const to = Math.min(moves.length, Math.max(0, target))
+    // 往前走才照那步的聲音，往回退只是把棋子放回去。一次跳很多步也只響一聲
+    if (active || to < ply) play('move')
+    else if (to > ply) playMove(moves[to - 1].san)
     setLine(null)
-    setSelected(Math.min(moves.length, Math.max(0, target)))
+    setSelected(to)
+  }
+
+  function showLine(next: { kind: LineKind; step: number } | null) {
+    const from = active?.kind === next?.kind ? (active?.step ?? 0) : 0
+    const to = next && lines ? lines[next.kind][next.step - 1] : undefined
+    if (to && next!.step > from) playMove(to.san)
+    else play('move')
+    setLine(next)
   }
 
   /** 在變化線裡就走變化線，退到底再按一次回到對局。 */
@@ -81,7 +94,7 @@ function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & 
     if (!active) return goTo(ply + delta)
     const step = active.step + delta
     if (step < 0) setLine(null)
-    else if (step <= active.steps.length) setLine({ kind: active.kind, step })
+    else if (step <= active.steps.length) showLine({ kind: active.kind, step })
   }
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -102,12 +115,14 @@ function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & 
 
   let fen = fens[ply]
   let lastMove = ply ? moves[ply - 1].uci : null
+  let captured = ply > 0 && moves[ply - 1].san.includes('x')
   let value: PositionEval | null = analysis?.evals[ply] ?? null
   let description = ply ? `${moveName(played, ply)} 之後的局面` : '起始局面'
   if (active && mark) {
     const current = active.steps[active.step - 1]
     fen = current?.fen ?? (active.kind === 'punish' ? fens[ply] : fens[ply - 1])
     lastMove = current?.uci ?? (active.kind === 'punish' ? lastMove : null)
+    captured = current?.captured != null
     value = active.kind === 'punish' ? mark.after : { score: mark.before }
     description = current ? `變化線，走到 ${current.san}` : '變化線的起點'
   }
@@ -132,6 +147,8 @@ function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & 
           side={game.side}
           value={value}
           lastMove={lastMove}
+          captured={captured}
+          step={ply + (active?.step ?? 0)}
           arrows={arrows}
           description={description}
         />
@@ -191,7 +208,7 @@ function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & 
                 facts={facts}
                 lines={lines}
                 active={line}
-                onLine={setLine}
+                onLine={showLine}
               />
             ) : (
               <p className="rounded-lg border border-line bg-card p-4 text-sm text-muted">

@@ -12,6 +12,8 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}/chess-trainer/`,
     headless: true,
     locale: 'zh-TW',
+    // 大部分測試不看動畫，關掉比較快也比較穩。動畫另外在 motion.spec.ts 測
+    contextOptions: { reducedMotion: 'reduce' },
   },
   webServer: {
     command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,

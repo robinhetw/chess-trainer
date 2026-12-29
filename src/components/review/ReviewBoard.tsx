@@ -1,4 +1,5 @@
 import { type Arrow, Chessboard } from 'react-chessboard'
+import { moveStyles, slideMs } from '../../lib/motion'
 import type { PositionEval, Side } from '../../types'
 import EvalBar from './EvalBar'
 
@@ -8,14 +9,16 @@ interface Props {
   value: PositionEval | null
   /** 剛走的那步，UCI，用來標底色 */
   lastMove: string | null
+  /** 那步有吃子，目標格會閃一下 */
+  captured: boolean
+  /** 第幾步 */
+  step: number
   arrows: Arrow[]
   /** 給螢幕報讀器的說明 */
   description: string
 }
 
-const HIGHLIGHT = { background: 'rgba(230, 196, 60, 0.45)' }
-
-export default function ReviewBoard({ fen, side, value, lastMove, arrows, description }: Props) {
+export default function ReviewBoard({ fen, side, value, lastMove, captured, step, arrows, description }: Props) {
   return (
     <div className="flex gap-2">
       <EvalBar value={value} side={side} />
@@ -30,14 +33,12 @@ export default function ReviewBoard({ fen, side, value, lastMove, arrows, descri
             arrows,
             allowDragging: false,
             allowDrawingArrows: false,
-            animationDurationInMs: 150,
+            animationDurationInMs: slideMs(),
             darkSquareStyle: { backgroundColor: '#7f9f8c' },
             lightSquareStyle: { backgroundColor: '#eef1ea' },
             darkSquareNotationStyle: { color: '#1b211e' },
             lightSquareNotationStyle: { color: '#1b211e' },
-            squareStyles: lastMove
-              ? { [lastMove.slice(0, 2)]: HIGHLIGHT, [lastMove.slice(2, 4)]: HIGHLIGHT }
-              : {},
+            squareStyles: moveStyles(lastMove, captured, step),
           }}
         />
       </div>

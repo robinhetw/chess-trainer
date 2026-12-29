@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import AnalysisBar from './components/AnalysisBar'
 import ErrorBoundary from './components/ErrorBoundary'
+import { play, setSound, useSoundOn } from './lib/sound'
 import Dashboard from './pages/Dashboard'
 import GameReview from './pages/GameReview'
 import Lab from './pages/Lab'
@@ -14,12 +15,30 @@ const NAV = [
   { to: '/lab', label: '錯題本' },
 ]
 
+function SoundButton() {
+  const on = useSoundOn()
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => {
+        setSound(!on)
+        // 打開時響一聲，馬上知道音量
+        play('move')
+      }}
+      className="absolute top-2 right-4 rounded-md border border-white/40 px-2.5 py-1.5 text-sm hover:border-white focus-visible:outline-white sm:static"
+    >
+      聲音：{on ? '開' : '關'}
+    </button>
+  )
+}
+
 export default function App() {
   const { pathname } = useLocation()
   return (
     <div className="flex min-h-screen flex-col">
       <header className="bg-board text-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-x-8 px-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative mx-auto flex max-w-6xl flex-col gap-x-8 px-4 sm:flex-row sm:items-center sm:justify-between">
           <span className="pt-3 text-lg font-bold sm:py-3">Robin 的復盤室</span>
           <nav aria-label="主選單" className="-mx-2 flex">
             {NAV.map(({ to, label }) => (
@@ -39,6 +58,7 @@ export default function App() {
               </NavLink>
             ))}
           </nav>
+          <SoundButton />
         </div>
       </header>
 

@@ -32,3 +32,15 @@ body {
   outline: 2px solid var(--color-board);
   outline-offset: 2px;
 }
+
+/* 吃子時目標格閃一下。兩個一樣的，輪流用才會重播 */
+@keyframes capture-0 {
+  from {
+    background-color: rgb(211 47 48 / 0.85);
+  }
+}
+@keyframes capture-1 {
+  from {
+    background-color: rgb(211 47 48 / 0.85);
+  }
+}

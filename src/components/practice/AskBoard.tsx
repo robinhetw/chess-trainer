@@ -1,6 +1,7 @@
 import { Chess, type Square } from 'chess.js'
 import { useState } from 'react'
 import { type Arrow, Chessboard } from 'react-chessboard'
+import { moveStyles, slideMs } from '../../lib/motion'
 import type { Side } from '../../types'
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   onMove: (move: string) => void
   /** 答案揭曉前一定是空的 */
   arrows: Arrow[]
+  /** 剛走的那步，標出起點和終點。step 是第幾步 */
+  last: { uci: string; captured: boolean; step: number } | null
   description: string
 }
 
@@ -21,12 +24,12 @@ const PROMOTIONS = [
   { piece: 'b', label: '象' },
   { piece: 'n', label: '馬' },
 ]
-const PICKED = { background: 'rgba(230, 196, 60, 0.6)' }
-const TARGET = { background: 'radial-gradient(circle, rgba(27, 33, 30, 0.35) 22%, transparent 24%)' }
+const PICKED = { backgroundColor: 'rgba(230, 196, 60, 0.6)' }
+const TARGET = { backgroundImage: 'radial-gradient(circle, rgba(27, 33, 30, 0.35) 22%, transparent 24%)' }
 const CAPTURE = { boxShadow: 'inset 0 0 0 4px rgba(27, 33, 30, 0.35)' }
 
 /** 可以走子的棋盤。拖曳，或先點棋子再點格子都可以。換題時要換 key。 */
-export default function AskBoard({ fen, side, active, onMove, arrows, description }: Props) {
+export default function AskBoard({ fen, side, active, onMove, arrows, last, description }: Props) {
   const [picked, setPicked] = useState<string | null>(null)
   const [promoting, setPromoting] = useState<string | null>(null)
 
@@ -48,7 +51,7 @@ export default function AskBoard({ fen, side, active, onMove, arrows, descriptio
     setPicked(picked !== square && legal(square).length ? square : null)
   }
 
-  const styles: Record<string, React.CSSProperties> = {}
+  const styles = moveStyles(last?.uci ?? null, last?.captured, last?.step)
   if (active && picked) {
     styles[picked] = PICKED
     for (const move of legal(picked)) styles[move.to] = move.captured ? CAPTURE : TARGET
@@ -65,7 +68,7 @@ export default function AskBoard({ fen, side, active, onMove, arrows, descriptio
           arrows,
           allowDragging: active && !promoting,
           allowDrawingArrows: false,
-          animationDurationInMs: 150,
+          animationDurationInMs: slideMs(),
           darkSquareStyle: { backgroundColor: '#7f9f8c' },
           lightSquareStyle: { backgroundColor: '#eef1ea' },
           darkSquareNotationStyle: { color: '#1b211e' },
