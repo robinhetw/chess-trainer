@@ -1,7 +1,8 @@
 import { Chess, type Square } from 'chess.js'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { type Arrow, Chessboard } from 'react-chessboard'
 import { moveStyles, slideMs } from '../../lib/motion'
+import { play } from '../../lib/sound'
 import type { Side } from '../../types'
 
 interface Props {
@@ -24,9 +25,17 @@ const PROMOTIONS = [
   { piece: 'b', label: '象' },
   { piece: 'n', label: '馬' },
 ]
-const PICKED = { backgroundColor: 'rgba(230, 196, 60, 0.6)' }
-const TARGET = { backgroundImage: 'radial-gradient(circle, rgba(27, 33, 30, 0.35) 22%, transparent 24%)' }
-const CAPTURE = { boxShadow: 'inset 0 0 0 4px rgba(27, 33, 30, 0.35)' }
+/** 橘色，和「剛走過」的黃色分得開。-- 開頭的交給 index.css，讓棋子浮起來 */
+const PICKED = {
+  backgroundColor: '#f59b23',
+  boxShadow: 'inset 0 0 0 4px #a84300',
+  '--piece-scale': '1.12',
+  '--piece-shadow': 'drop-shadow(0 5px 4px rgb(0 0 0 / 0.45))',
+} as React.CSSProperties
+const TARGET = { backgroundImage: 'radial-gradient(circle, rgba(27, 33, 30, 0.6) 25%, transparent 27%)' }
+const CAPTURE = { boxShadow: 'inset 0 0 0 5px #d32f30' }
+/** 滑鼠移上去會變亮，見 index.css */
+const CAN_PICK = { '--hover-light': 'inset 0 0 0 99px rgb(255 255 255 / 0.3)' } as React.CSSProperties
 
 /** 可以走子的棋盤。拖曳，或先點棋子再點格子都可以。換題時要換 key。 */
 export default function AskBoard({ fen, side, active, onMove, arrows, last, description }: Props) {
@@ -34,6 +43,11 @@ export default function AskBoard({ fen, side, active, onMove, arrows, last, desc
   const [promoting, setPromoting] = useState<string | null>(null)
 
   const legal = (from: string) => new Chess(fen).moves({ square: from as Square, verbose: true })
+
+  const movable = useMemo(
+    () => (active ? [...new Set(new Chess(fen).moves({ verbose: true }).map((move) => move.from as string))] : []),
+    [active, fen],
+  )
 
   /** 合法就送出（升變先問要變什麼），不合法回傳 false。 */
   function tryMove(from: string, to: string): boolean {
@@ -45,13 +59,22 @@ export default function AskBoard({ fen, side, active, onMove, arrows, last, desc
     return true
   }
 
+  /** 有路可走的棋子才選得起來。 */
+  function pick(square: string) {
+    if (!movable.includes(square)) return setPicked(null)
+    if (picked !== square) play('pick')
+    setPicked(square)
+  }
+
   function click(square: string) {
     if (!active || promoting) return
     if (picked && picked !== square && tryMove(picked, square)) return
-    setPicked(picked !== square && legal(square).length ? square : null)
+    if (picked === square) setPicked(null)
+    else pick(square)
   }
 
   const styles = moveStyles(last?.uci ?? null, last?.captured, last?.step)
+  if (!promoting) for (const square of movable) styles[square] = CAN_PICK
   if (active && picked) {
     styles[picked] = PICKED
     for (const move of legal(picked)) styles[move.to] = move.captured ? CAPTURE : TARGET
@@ -75,8 +98,15 @@ export default function AskBoard({ fen, side, active, onMove, arrows, last, desc
           lightSquareNotationStyle: { color: '#1b211e' },
           squareStyles: styles,
           canDragPiece: ({ piece }) => piece.pieceType[0] === side[0],
-          onPieceDrop: ({ sourceSquare, targetSquare }) =>
-            targetSquare !== null && targetSquare !== sourceSquare && tryMove(sourceSquare, targetSquare),
+          onPieceDrag: ({ square }) => square && pick(square),
+          onPieceDragCancel: () => setPicked(null),
+          onPieceDrop: ({ sourceSquare, targetSquare }) => {
+            // 點的時候手滑一下也會變成拖曳。放回原格就當成選了它
+            if (targetSquare === sourceSquare) return false
+            if (targetSquare !== null && tryMove(sourceSquare, targetSquare)) return true
+            setPicked(null)
+            return false
+          },
           onSquareClick: ({ square }) => click(square),
         }}
       />

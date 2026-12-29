@@ -44,3 +44,19 @@ body {
     background-color: rgb(211 47 48 / 0.85);
   }
 }
+
+/* 做題時選起來的棋子會浮起來。變數由 AskBoard 放在那一格 */
+[data-testid='board'] [data-piece] {
+  scale: var(--piece-scale, 1);
+  filter: var(--piece-shadow, none);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid='board'] [data-piece] {
+    transition: scale 120ms ease-out;
+  }
+}
+@media (hover: hover) {
+  [data-testid='board'] [data-square]:hover > div {
+    box-shadow: var(--hover-light, none);
+  }
+}

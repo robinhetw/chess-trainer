@@ -106,3 +106,55 @@ test('復盤時走一步會滑動並響一聲；關掉聲音就安靜，重新�
   await expect(page.getByRole('button', { name: '聲音：關' })).toBeVisible()
   expect(problems).toEqual([])
 })
+
+test('選棋子：會浮起來、換橘色、響一聲，並標出能走的格子；再點一次或點別處就放下', async ({ page }) => {
+  await page.goto('./#/lab/new')
+  const { fen, main } = await current(page)
+  const [from, to] = [main.best.slice(0, 2), main.best.slice(2, 4)]
+  const square = (name: string) => page.locator(`[data-square="${name}"]`)
+  const inner = (name: string) => square(name).locator('> div')
+  const scale = () => square(from).locator('[data-piece]').evaluate((piece) => getComputedStyle(piece).scale)
+  const marked = () =>
+    page.locator('[data-square] > div').evaluateAll(
+      (all) => all.filter((one) => /radial-gradient|211, 47, 48/.test(one.getAttribute('style') ?? '')).length,
+    )
+  const { Chess } = await import('chess.js')
+  const moves = new Chess(fen).moves({ verbose: true })
+  const targets = new Set(moves.filter((move) => move.from === from).map((move) => move.to as string))
+  const away = ['a1', 'h1', 'a8', 'h8', 'a4', 'h4', 'd5', 'e4'].find(
+    (name) => name !== from && !targets.has(name) && !moves.some((move) => move.from === name),
+  )!
+
+  await square(from).click()
+  await expect.poll(scale).toBe('1.12')
+  await expect(inner(from)).toHaveCSS('background-color', 'rgb(245, 155, 35)')
+  expect(await marked()).toBe(targets.size)
+  expect(await sounds(page)).toBe(1)
+  await square(from).click()
+  await expect.poll(scale).toBe('1')
+  expect(await marked()).toBe(0)
+  await square(from).click()
+  await square(away).click()
+  expect(await marked()).toBe(0)
+
+  // 拖曳到一半也看得到能走的格子，放到不能走的地方就取消
+  const center = async (name: string) => {
+    const box = (await square(name).boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+  await page.mouse.move(...(await center(from)))
+  await page.mouse.down()
+  await page.mouse.move(...(await center(away)), { steps: 6 })
+  await expect.poll(marked).toBe(targets.size)
+  await page.mouse.up()
+  await expect.poll(marked).toBe(0)
+  await expect(page.getByRole('heading', { name: '這裡你會走哪一步？' })).toBeVisible()
+
+  // 選起來之後照樣走得了
+  // 剛放手的 50 毫秒內，棋盤元件會忽略點擊
+  await page.waitForTimeout(100)
+  await square(from).click()
+  await square(to).click()
+  await expect(page.getByRole('heading', { name: '答對了' })).toBeVisible()
+  expect(problems).toEqual([])
+})

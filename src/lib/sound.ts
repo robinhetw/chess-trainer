@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type Sound = 'move' | 'capture' | 'check' | 'correct' | 'wrong'
+export type Sound = 'pick' | 'move' | 'capture' | 'check' | 'correct' | 'wrong'
 
 const KEY = 'chess-trainer:sound'
 
@@ -51,6 +51,7 @@ export function play(sound: Sound, delay = 0): void {
     audio ??= new AudioContext()
     if (audio.state !== 'running') void audio.resume().catch(() => {})
     const at = audio.currentTime + delay + 0.01
+    if (sound === 'pick') knock(audio, at, 1300, 0.2)
     if (sound === 'move') knock(audio, at, 900, 0.5)
     if (sound === 'capture') {
       knock(audio, at, 1500, 0.6)
