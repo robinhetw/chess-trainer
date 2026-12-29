@@ -96,8 +96,8 @@ test('在 hash 路由重新整理不會壞', async ({ page }) => {
   await expect(page).toHaveURL(/\/chess-trainer\/#\/lab$/)
   await page.reload()
   await expect(page.getByRole('heading', { name: '錯題本' })).toBeVisible()
-  await expect(page.getByText('這一頁還沒做。')).toBeVisible()
-  await page.getByRole('link', { name: '回總覽' }).click()
+  await expect(page.getByText('還沒有分析過的對局，所以沒有題目。')).toBeVisible()
+  await page.getByRole('link', { name: '總覽', exact: true }).click()
   await expect(page.getByText(/^共 119 盤/)).toBeVisible()
   expect(problems).toEqual([])
 })
@@ -278,7 +278,7 @@ test('頁面程式出錯時有中文說明，不是空白，也不會先叫人�
   await expect(alert).toContainText('先重新整理一次')
   await expect(alert).toContainText('請先不要清除網站資料')
   await page.getByRole('link', { name: '錯題本' }).click()
-  await expect(page.getByText('這一頁還沒做。')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '錯題本' })).toBeVisible()
 })
 
 test('390px 時圖表說明框不超出圖表，建議復盤的著法不截斷', async ({ page }) => {
@@ -307,7 +307,7 @@ for (const [name, width, height] of [
 ] as const) {
   test(`${name} 寬度 ${width} 沒有水平捲動`, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
-    for (const hash of ['', '#/review', '#/review/daily-287374736', '#/lab', '#/inspector']) {
+    for (const hash of ['', '#/review', '#/review/daily-287374736', '#/lab', '#/lab/new', '#/inspector']) {
       await page.goto(`./${hash}`)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await expectNoOverflow(page)

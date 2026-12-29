@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import OutcomeBadge from '../components/OutcomeBadge'
 import Review from '../components/review/Review'
+import TodayReview from '../components/review/TodayReview'
 import { isCurrent } from '../engine/gameAnalyzer'
 import { gameUrl } from '../lib/gameId'
 import { SIDE_LABEL, formatDate, reasonLabel, rulesLabel, timeClassLabel } from '../lib/labels'
@@ -20,6 +21,8 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 
 export default function GameReview() {
   const url = gameUrl(useParams().gameId ?? '')
+  /** 從錯題本連過來時，直接停在那一步 */
+  const ply = Number(useSearchParams()[0].get('ply')) || null
   const { games, imported, importError, analysesReady } = useGames()
   const game = games.find((g) => g.url === url)
   // undefined 是還在讀，null 是沒有分析過
@@ -67,6 +70,8 @@ export default function GameReview() {
         </div>
       </div>
 
+      <TodayReview url={game.url} />
+
       {!game.isStandard ? (
         <Notice title={`${rulesLabel(game.rules)} 不做引擎分析`}>
           這種棋的起始擺法或規則和標準棋不同，這裡的分析工具還讀不懂，硬算出來的分數不能信。想復盤的話，請到
@@ -78,7 +83,8 @@ export default function GameReview() {
         <p>正在載入分析結果。</p>
       ) : (
         <Review
-          key={game.url}
+          key={`${game.url}#${ply}`}
+          startPly={ply}
           game={game}
           analysis={analysis}
           outdated={!!stored && !analysis}

@@ -57,7 +57,7 @@ const MIN_KNOWN_PLIES = 2
 /** 後面還在換子時，至少差這麼多才算明顯丟子 */
 const CLEAR_LOSS = 2
 
-const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 }
+export const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 }
 
 /** 子力分，兵 1、馬和象 3、城堡 5、皇后 9。升變的兵多算它變成的子。 */
 export function netMaterial({ gained, lost, promoted }: MaterialSwing): number {

@@ -3,16 +3,22 @@ import AccuracyTrend from '../components/dashboard/AccuracyTrend'
 import EngineCheck from '../components/dashboard/EngineCheck'
 import GameList from '../components/dashboard/GameList'
 import Openings from '../components/dashboard/Openings'
+import PracticeEffect from '../components/dashboard/PracticeEffect'
 import Ratings from '../components/dashboard/Ratings'
 import Record from '../components/dashboard/Record'
 import ReviewFirst from '../components/dashboard/ReviewFirst'
 import SyncButton from '../components/dashboard/SyncButton'
+import Today from '../components/dashboard/Today'
 import { formatDate } from '../lib/labels'
+import { usePool } from '../practice/usePool'
+import { useToday } from '../practice/useToday'
 import { getStats } from '../store/db'
 import { useGames } from '../store/useGames'
 
 export default function Dashboard() {
-  const { games, imported, importError } = useGames()
+  const { games, imported, importError, analysesReady } = useGames()
+  const pool = usePool(games, analysesReady)
+  const today = useToday()
   const stats = useLiveQuery(getStats)
 
   const newest = games.at(-1)
@@ -30,9 +36,11 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <Today games={games} pool={pool} today={today} />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:pt-4">
         <div>
-          <h1 className="text-2xl font-bold">對局總覽</h1>
+          <h2 className="text-2xl font-bold">對局總覽</h2>
           <p className="mt-1 text-muted">
             共 {games.length} 盤，最新一盤是 {formatDate(newest.endTime)}
           </p>
@@ -51,6 +59,7 @@ export default function Dashboard() {
         </p>
       )}
 
+      {pool && pool.analysed.size > 0 && <PracticeEffect games={games} pool={pool} today={today} />}
       <Ratings stats={stats ?? null} />
       <Record games={games} />
       <Openings games={games} />

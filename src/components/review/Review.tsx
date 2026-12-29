@@ -20,9 +20,12 @@ interface Props {
   analysis: GameAnalysis | null
   /** 以前分析過，但結果是舊規則算的，不能用了 */
   outdated: boolean
+  /** 一打開就停在第幾個半回合。null 是停在最大的轉折點 */
+  startPly: number | null
 }
 
-export default function Review({ game, analysis, outdated }: Props) {
+export default function Review(props: Props) {
+  const { game } = props
   const result = useMemo((): { replay: Replay } | { error: string } => {
     try {
       return { replay: replay(game) }
@@ -31,7 +34,7 @@ export default function Review({ game, analysis, outdated }: Props) {
     }
   }, [game])
   if ('error' in result) return <p role="alert">{result.error}</p>
-  return <Loaded game={game} analysis={analysis} outdated={outdated} replay={result.replay} />
+  return <Loaded {...props} replay={result.replay} />
 }
 
 /** 這步棋的叫法，例如「11. Nf4」「11... Nc6」。 */
@@ -41,10 +44,12 @@ function moveName({ fens, moves }: Replay, ply: number): string {
   return `${number}${side === 'white' ? '.' : '...'} ${san}`
 }
 
-function Loaded({ game, analysis, outdated, replay: played }: Props & { replay: Replay }) {
+function Loaded({ game, analysis, outdated, startPly, replay: played }: Props & { replay: Replay }) {
   const { fens, moves } = played
   /** null 代表還沒自己選過，有分析結果就先停在最大的轉折點 */
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState(() =>
+    startPly && Number.isInteger(startPly) && startPly > 0 && startPly <= moves.length ? startPly : null,
+  )
   const [line, setLine] = useState<{ kind: LineKind; step: number } | null>(null)
   const ply = selected ?? analysis?.turningPoints[0] ?? 0
 

@@ -2,9 +2,9 @@ import { validateFen } from 'chess.js'
 import { UserError } from '../lib/errors'
 import type { PvLine, Score, Side } from '../types'
 
-export const ENGINE_URL = `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.js`
-
-const WASM_URL = ENGINE_URL.replace(/\.js$/, '.wasm')
+/** 用到才組出來，不在 Vite 裡執行的端對端測試才能引用這個檔案。 */
+const engineFile = (ext: 'js' | 'wasm') =>
+  `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.${ext}`
 
 const INIT_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 3_000
@@ -82,11 +82,12 @@ export function parseInfo(line: string, turn: Side): PvLine | null {
  * worker 接著會從瀏覽器快取拿同一個檔案。
  */
 async function checkWasm(): Promise<void> {
-  const response = await fetch(WASM_URL)
-  if (!response.ok) throw new Error(`${WASM_URL}: HTTP ${response.status}`)
+  const url = engineFile('wasm')
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
   // 格式正確但內容是空的 wasm 也會讓 worker 一直沒回應，所以要確認真的有匯出東西
   const module = await WebAssembly.compile(await response.arrayBuffer())
-  if (!WebAssembly.Module.exports(module).length) throw new Error(`${WASM_URL}: empty wasm module`)
+  if (!WebAssembly.Module.exports(module).length) throw new Error(`${url}: empty wasm module`)
 }
 
 interface Search {
@@ -122,7 +123,7 @@ export class StockfishEngine {
   private readonly checkFiles: () => Promise<void>
 
   constructor(
-    createWorker: () => Worker = () => new Worker(ENGINE_URL),
+    createWorker: () => Worker = () => new Worker(engineFile('js')),
     checkFiles: () => Promise<void> = checkWasm,
   ) {
     this.createWorker = createWorker

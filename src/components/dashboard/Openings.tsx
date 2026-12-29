@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { parseMoves } from '../../lib/games'
 import { SIDE_LABEL } from '../../lib/labels'
 import {
   BAD_SCORE,
@@ -9,6 +11,7 @@ import {
   openingLines,
   tally,
 } from '../../lib/stats'
+import { openingPath } from '../../practice/openings'
 import type { GameSummary, Side } from '../../types'
 import Card from '../Card'
 
@@ -36,14 +39,20 @@ function SideCard({ games, side }: { games: GameSummary[]; side: Side }) {
   const total = tally(games.filter((g) => g.isStandard && g.side === side)).total
   return (
     <Card title={SIDE_LABEL[side]} scope={`標準棋共 ${total} 盤`}>
-      <Group title="黑榜，常丟分" lines={lines.filter((l) => l.group === 'bad')} />
+      <Group title="黑榜，常丟分" lines={lines.filter((l) => l.group === 'bad')} practice={side} />
       <Group title="紅榜，常拿分" lines={lines.filter((l) => l.group === 'good').reverse()} />
       <Group title="中間，輸贏差不多" lines={lines.filter((l) => l.group === 'even')} hideEmpty />
     </Card>
   )
 }
 
-function Group(props: { title: string; lines: OpeningLine[]; hideEmpty?: boolean }) {
+function Group(props: {
+  title: string
+  lines: OpeningLine[]
+  hideEmpty?: boolean
+  /** 有給就加上「練這條」 */
+  practice?: Side
+}) {
   if (props.hideEmpty && props.lines.length === 0) return null
   return (
     <div className="mt-5 first:mt-0">
@@ -66,9 +75,20 @@ function Group(props: { title: string; lines: OpeningLine[]; hideEmpty?: boolean
                 <span className="shrink-0 text-lg font-bold">{pct(line.score)}</span>
               </div>
               <ResultBar tally={line.tally} />
-              <p className="mt-1 text-sm text-muted">
-                {line.tally.total} 盤：{line.tally.win} 勝 {line.tally.loss} 敗 {line.tally.draw} 和
-              </p>
+              <div className="mt-1 flex items-center justify-between gap-3">
+                <p className="text-sm text-muted">
+                  {line.tally.total} 盤：{line.tally.win} 勝 {line.tally.loss} 敗 {line.tally.draw} 和
+                </p>
+                {props.practice && (
+                  <Link
+                    to={openingPath(props.practice, parseMoves(line.name))}
+                    aria-label={`練這條：${SIDE_LABEL[props.practice]} ${line.name}`}
+                    className="shrink-0 rounded-md border border-board px-3 py-1.5 text-sm font-medium text-board hover:bg-board-soft"
+                  >
+                    練這條
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ul>

@@ -58,7 +58,7 @@ const COUNT = ['', '一', '兩', '三', '四', '五', '六', '七', '八']
 const COUNTER: Record<string, string> = { p: '個', n: '隻', b: '隻', r: '個', q: '個' }
 
 /** 例如「兩隻馬和一個兵」 */
-function listPieces(pieces: string[]): string {
+export function listPieces(pieces: string[]): string {
   const counts = ['q', 'r', 'b', 'n', 'p'].flatMap((piece) => {
     const count = pieces.filter((p) => p === piece).length
     return count ? [`${COUNT[count]}${COUNTER[piece]}${PIECE[piece]}`] : []
@@ -67,7 +67,7 @@ function listPieces(pieces: string[]): string {
 }
 
 /** 結果要多走幾步才看得到時，講清楚走到哪一步。那幾步畫面上也點得到。 */
-function follow({ rest }: LineFacts): string {
+export function follow({ rest }: LineFacts): string {
   return rest.length ? `走到 ${rest.at(-1)!.san}` : '走'
 }
 

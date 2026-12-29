@@ -1,0 +1,281 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { playLine } from '../../engine/lines'
+import { EngineCancelledError, StockfishEngine } from '../../engine/stockfishWorker'
+import { describeError } from '../../lib/errors'
+import { SIDE_LABEL } from '../../lib/labels'
+import { cardOf, idsOf } from '../../practice/select'
+import { type Judgement, judgeStored, judgeWithEngine } from '../../practice/judge'
+import type { Pool, Question } from '../../practice/questions'
+import { formatDay, toDay } from '../../practice/schedule'
+import { progressStore, recordAnswer } from '../../practice/store'
+import AskBoard from './AskBoard'
+import Reveal from './Reveal'
+
+const GREEN = '#1f8f4e'
+const RED = '#d32f30'
+const BLUE = '#257de0'
+
+const primary = 'w-full rounded-md bg-board px-4 py-3 font-medium text-white hover:bg-board/90'
+const secondary =
+  'w-full rounded-md border border-line bg-card px-4 py-2.5 font-medium hover:border-board'
+
+type Phase =
+  | { kind: 'ask' }
+  | { kind: 'checking'; move: string }
+  | { kind: 'failed'; move: string; message: string }
+  /** judgement 是 null 時要他自己判斷 */
+  | { kind: 'shown'; move: string | null; judgement: Judgement | null; counted: boolean }
+
+interface Props {
+  title: string
+  /** 出題前就能看的說明，不能透露答案 */
+  intro?: string
+  questions: Question[]
+  games: Pool['games']
+  /** 每題再補一句，一樣不能透露答案 */
+  hint?: (question: Question) => string | undefined
+}
+
+/** 一組題目，從頭做到尾。questions 開始後就不要換。 */
+export default function Session({ title, intro, questions, games, hint }: Props) {
+  const [index, setIndex] = useState(0)
+  const [results, setResults] = useState<boolean[]>([])
+  const question = questions[index]
+
+  if (!question) {
+    const correct = results.filter(Boolean).length
+    return (
+      <section aria-label="這組的結果" className="max-w-xl space-y-4 py-4">
+        <h1 className="text-2xl font-bold">這組做完了</h1>
+        <p>
+          {results.length} 題答對 {correct} 題。
+          {correct < results.length && '答錯的明天會再出一次。'}
+        </p>
+        <Link to="/" className={`block text-center sm:w-auto sm:max-w-60 ${primary}`}>
+          回首頁看下一件事
+        </Link>
+        <Link to="/lab" className="inline-block text-board underline">
+          到錯題本再做幾題
+        </Link>
+      </section>
+    )
+  }
+  return (
+    <QuestionView
+      key={question.id}
+      question={question}
+      games={games}
+      title={title}
+      position={`第 ${index + 1} 題，共 ${questions.length} 題`}
+      intro={intro}
+      hint={hint?.(question)}
+      isLast={index === questions.length - 1}
+      onNext={(correct) => {
+        setResults([...results, correct])
+        setIndex(index + 1)
+        window.scrollTo(0, 0)
+      }}
+    />
+  )
+}
+
+function QuestionView(props: {
+  question: Question
+  games: Pool['games']
+  title: string
+  position: string
+  intro?: string
+  hint?: string
+  isLast: boolean
+  onNext: (correct: boolean) => void
+}) {
+  const { question, games, title, position, intro, hint, isLast, onNext } = props
+  const { fen, side, main } = question
+  const [phase, setPhase] = useState<Phase>({ kind: 'ask' })
+  const engine = useRef<StockfishEngine | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+
+  /** 關掉引擎，還在算的會以 EngineCancelledError 結束。 */
+  function stopEngine() {
+    engine.current?.dispose()
+    engine.current = null
+  }
+  useEffect(() => stopEngine, [])
+  useEffect(() => {
+    if (phase.kind === 'shown') heading.current?.focus()
+  }, [phase.kind])
+
+  function record(judgement: Judgement): boolean {
+    const today = toDay(new Date())
+    const counted = cardOf(progressStore.getState().progress, question)?.last !== today
+    progressStore.update((progress) =>
+      recordAnswer(progress, idsOf(question), judgement.correct, today),
+    )
+    return counted
+  }
+
+  function show(move: string | null, judgement: Judgement) {
+    setPhase({ kind: 'shown', move, judgement, counted: record(judgement) })
+  }
+
+  async function answer(move: string) {
+    const known = judgeStored(question, move)
+    if (known) return show(move, known)
+    setPhase({ kind: 'checking', move })
+    try {
+      engine.current ??= new StockfishEngine()
+      show(move, await judgeWithEngine(engine.current, question, move))
+    } catch (error) {
+      if (error instanceof EngineCancelledError) return
+      stopEngine()
+      setPhase({ kind: 'failed', move, message: describeError(error, '引擎沒有算出結果。') })
+    }
+  }
+
+  function judgeMyself(move: string) {
+    stopEngine()
+    setPhase({ kind: 'shown', move, judgement: null, counted: false })
+  }
+
+  const shown = phase.kind === 'shown' ? phase : null
+  const move = phase.kind === 'ask' ? null : phase.move
+  const boardFen = !shown && move ? playLine(fen, [move])[0].fen : fen
+  const arrow = (uci: string, color: string) => ({
+    startSquare: uci.slice(0, 2),
+    endSquare: uci.slice(2, 4),
+    color,
+  })
+  const isOwnMove = move !== null && move !== main.best && move !== main.played
+  const arrows = shown
+    ? [
+        arrow(main.best, GREEN),
+        arrow(main.played, RED),
+        ...(isOwnMove ? [arrow(move, BLUE)] : []),
+      ]
+    : []
+
+  const due = shown && cardOf(progressStore.getState().progress, question)?.due
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h1 className="text-lg font-bold sm:text-xl">{title}</h1>
+        <p className="text-sm text-muted">{position}</p>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_25rem]">
+        <div className="mx-auto w-full min-w-0 lg:max-w-[calc(100vh-13rem)] lg:min-w-96">
+          <AskBoard
+            fen={boardFen}
+            side={side}
+            active={phase.kind === 'ask'}
+            onMove={(uci) => void answer(uci)}
+            arrows={arrows}
+            description={
+              shown
+                ? `答案：最佳手 ${main.bestSan}，你當時走 ${main.playedSan}`
+                : `題目的局面，${SIDE_LABEL[side]}，輪到你走`
+            }
+          />
+          {shown && (
+            <p className="mt-2 text-sm text-muted">
+              綠箭頭是最佳手，紅箭頭是你當時走的{isOwnMove && '，藍箭頭是你這次走的'}。
+            </p>
+          )}
+        </div>
+
+        <section aria-label={shown ? '答案' : '題目'} className="min-w-0 space-y-4">
+          {phase.kind === 'ask' && (
+            <>
+              <h2 className="text-xl font-bold">這裡你會走哪一步？</h2>
+              <p>你{SIDE_LABEL[side]}，輪到你走。拖曳棋子，或先點棋子再點要去的格子。</p>
+              {(intro || hint) && (
+                <div className="space-y-1 text-sm text-muted">
+                  {intro && <p>{intro}</p>}
+                  {hint && <p>{hint}</p>}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => show(null, { correct: false, how: 'gaveUp' })}
+                className="text-sm text-muted underline hover:text-ink"
+              >
+                想不出來，直接看答案（算答錯）
+              </button>
+            </>
+          )}
+
+          {phase.kind === 'checking' && (
+            <>
+              <p role="status" className="text-lg font-bold">
+                正在看你這步
+              </p>
+              <p className="text-sm text-muted">
+                這步以前沒算過，引擎要和最佳手比一下，通常幾秒鐘，手機會久一點。
+              </p>
+              <button type="button" onClick={() => judgeMyself(phase.move)} className={secondary}>
+                不等了，看答案自己判斷
+              </button>
+            </>
+          )}
+
+          {phase.kind === 'failed' && (
+            <>
+              <p role="alert">
+                引擎看不了你這步，所以還不知道對不對，也沒有記成答錯。{phase.message}
+              </p>
+              <button type="button" onClick={() => void answer(phase.move)} className={primary}>
+                再算一次
+              </button>
+              <button type="button" onClick={() => judgeMyself(phase.move)} className={secondary}>
+                看答案，自己判斷
+              </button>
+            </>
+          )}
+
+          {shown && (
+            <>
+              <h2 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">
+                {!shown.judgement
+                  ? '答案在這裡，你這步算對嗎？'
+                  : shown.judgement.correct
+                    ? '答對了'
+                    : shown.judgement.how === 'gaveUp'
+                      ? '先看答案'
+                      : '這步不對'}
+              </h2>
+              <Reveal question={question} games={games} move={move} judgement={shown.judgement} />
+              {shown.judgement ? (
+                <>
+                  <p className="text-sm text-muted" data-testid="next-due">
+                    {!shown.counted && '這題今天答過了，這次不算進紀錄。'}
+                    {due && `下次 ${formatDay(due)} 再考你。`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNext(shown.judgement!.correct)}
+                    className={primary}
+                  >
+                    {isLast ? '看結果' : '下一題'}
+                  </button>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {[true, false].map((correct) => (
+                    <button
+                      key={String(correct)}
+                      type="button"
+                      onClick={() => show(move, { correct, how: 'self' })}
+                      className={secondary}
+                    >
+                      {correct ? '算我答對' : '算我答錯'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

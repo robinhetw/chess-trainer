@@ -3,6 +3,8 @@ import AnalysisBar from './components/AnalysisBar'
 import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
 import GameReview from './pages/GameReview'
+import Lab from './pages/Lab'
+import LabSession from './pages/LabSession'
 import NotBuiltYet from './pages/NotBuiltYet'
 import ReviewPicker from './pages/ReviewPicker'
 
@@ -10,7 +12,6 @@ const NAV = [
   { to: '/', label: '總覽' },
   { to: '/review', label: '單盤復盤' },
   { to: '/lab', label: '錯題本' },
-  { to: '/inspector', label: '局面快診' },
 ]
 
 export default function App() {
@@ -50,14 +51,8 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/review" element={<ReviewPicker />} />
             <Route path="/review/:gameId" element={<GameReview />} />
-            <Route
-              path="/lab"
-              element={
-                <NotBuiltYet title="錯題本">
-                  之後會把你下錯的局面收在這裡，隔幾天拿出來重想一次。
-                </NotBuiltYet>
-              }
-            />
+            <Route path="/lab" element={<Lab />} />
+            <Route path="/lab/:set" element={<LabSession />} />
             <Route
               path="/inspector"
               element={
