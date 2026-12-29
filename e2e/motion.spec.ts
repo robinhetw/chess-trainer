@@ -52,7 +52,7 @@ test('答錯會一步步演對手怎麼應對，演完回到題目；可以跳�
   // 有一題當時走完就逼和，沒有後續可以演，換下一題
   if (stepsOf(question).length === 1) {
     await page.getByRole('button', { name: /直接看答案/ }).click()
-    await expect(page.getByRole('button', { name: /^演一次走/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^看走/ })).toHaveCount(0)
     await page.getByRole('button', { name: '下一題' }).click()
     question = await current(page)
   }
@@ -62,16 +62,23 @@ test('答錯會一步步演對手怎麼應對，演完回到題目；可以跳�
   await play(page, played)
   await expect(page.getByRole('heading', { name: '這步不對' })).toBeVisible()
   for (const step of steps) {
-    await expect(board(page)).toHaveAttribute('data-fen', step.fen, { timeout: 3000 })
+    await expect(board(page)).toHaveAttribute('data-fen', step.fen, { timeout: 4000 })
     await expect(page.getByTestId('demo')).toContainText(`${step.side === question.side ? '你' : '對手'}走 ${step.san}`)
   }
   await expect(board(page)).toHaveAttribute('data-fen', question.fen, { timeout: 4000 })
   await expect(board(page).locator('marker')).toHaveCount(2)
   expect(await sounds(page)).toBeGreaterThan(steps.length)
 
-  await page.getByRole('button', { name: /^演一次走/ }).click()
-  await expect(board(page)).toHaveAttribute('data-fen', steps[1].fen, { timeout: 4000 })
-  await page.getByRole('button', { name: '跳過' }).click()
+  // 自己一步一步看，不會自動往下走
+  await page.getByRole('button', { name: /^看走/ }).click()
+  await expect(board(page)).toHaveAttribute('data-fen', steps[0].fen)
+  await page.getByRole('button', { name: '下一步' }).click()
+  await expect(board(page)).toHaveAttribute('data-fen', steps[1].fen)
+  await page.waitForTimeout(2500)
+  await expect(board(page)).toHaveAttribute('data-fen', steps[1].fen)
+  await page.getByRole('button', { name: '上一步' }).click()
+  await expect(board(page)).toHaveAttribute('data-fen', steps[0].fen)
+  await page.getByRole('button', { name: '回到題目' }).click()
   await expect(board(page)).toHaveAttribute('data-fen', question.fen)
   expect(problems).toEqual([])
 })
@@ -81,7 +88,7 @@ test('答對看得到棋子走過去；演到一半按下一題不會影響下�
   const question = await current(page)
   await play(page, question.main.best)
   await expect(page.getByRole('heading', { name: '答對了' })).toBeVisible()
-  await expect(page.getByTestId('demo')).toHaveText(`你走 ${question.main.bestSan}`)
+  await expect(page.getByTestId('demo')).toContainText(`你走 ${question.main.bestSan}`)
   await page.getByRole('button', { name: '下一題' }).click()
   const next = await current(page)
   await page.waitForTimeout(2000)
@@ -156,5 +163,47 @@ test('選棋子：會浮起來、換橘色、響一聲，並標出能走的格�
   await square(from).click()
   await square(to).click()
   await expect(page.getByRole('heading', { name: '答對了' })).toBeVisible()
+  expect(problems).toEqual([])
+})
+
+test('看最佳手好在哪：一步一步有白話說明和箭頭，兩種走法比得出差別', async ({ page }) => {
+  const question = pool.questions.find((q) => q.id.endsWith('/1051073974#37'))!
+  await page.goto('./')
+  await page.evaluate((id) => {
+    const now = new Date()
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
+    // 今天已經做過一題，排好的就不會再換
+    const plan = { day, mistakes: [id], opening: null, review: null }
+    const log = [{ id: 'done#1', day, correct: true }]
+    localStorage.setItem('chess-trainer:practice:v1', JSON.stringify({ version: 2, cards: {}, log, reviewed: {}, plan }))
+  }, question.id)
+  await page.goto('./#/lab/today')
+  await page.reload()
+  await expect(board(page)).toHaveAttribute('data-fen', question.fen)
+  // 作答前不能透露答案
+  await expect(page.getByText('兩種走法比一比')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /好在哪/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /直接看答案/ }).click()
+
+  const compare = page.getByRole('region', { name: '兩種走法比一比' })
+  await expect(compare).toContainText('吃到一個城堡和一隻象，被吃掉一隻馬，子力分多 5')
+  await expect(compare).toContainText('+6.5')
+  await expect(compare).toContainText('+0.9')
+  await page.getByRole('button', { name: '看 Nxe5 好在哪' }).click()
+  const demo = page.getByTestId('demo')
+  const next = page.getByRole('button', { name: '下一步' })
+  await expect(demo).toContainText('你走 Nxe5：用馬吃掉象')
+  await next.click()
+  await expect(demo).toContainText('對手走 Qxe5：用皇后吃回來')
+  await next.click()
+  await expect(demo).toHaveText('你走 Nb5：馬一讓開，後面的象就攻擊皇后，皇后後面還有城堡（閃擊）。')
+  await expect(board(page).locator('marker')).toHaveCount(2)
+  await next.click()
+  await next.click()
+  await expect(demo).toContainText('你走 Bxh8：用象吃掉城堡')
+  await expect(next).toBeDisabled()
+  await page.getByRole('button', { name: '回到題目' }).click()
+  await expect(board(page)).toHaveAttribute('data-fen', question.fen)
+  await expect(page.getByTestId('reason').locator('..')).toContainText('不好歸類')
   expect(problems).toEqual([])
 })

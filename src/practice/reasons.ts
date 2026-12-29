@@ -12,7 +12,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   tactic: '漏看戰術',
   endgame: '殘局失誤',
   opening: '開局偏離',
-  other: '其他',
+  other: '不好歸類',
 }
 export const CATEGORIES = Object.keys(CATEGORY_LABEL) as Category[]
 

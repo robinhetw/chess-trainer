@@ -14,10 +14,12 @@ interface Props {
   move: string | null
   /** null 是引擎沒算出來，還沒自己判斷 */
   judgement: Judgement | null
+  /** 有最佳手的後續可以一步步看 */
+  canBrowse: boolean
 }
 
 /** 揭曉答案。作答之前不能放進畫面。 */
-export default function Reveal({ question, games, move, judgement }: Props) {
+export default function Reveal({ question, games, move, judgement, canBrowse }: Props) {
   const { main, occurrences, fen, side } = question
   const san = move && playLine(fen, [move])[0]?.san
   const others = occurrences.filter((one) => one !== main)
@@ -40,6 +42,11 @@ export default function Reveal({ question, games, move, judgement }: Props) {
               {CATEGORY_LABEL[main.reason.category]}
             </span>
             <span data-testid="reason">{main.reason.text}</span>
+            {canBrowse && (
+              <span className="mt-1 block text-sm text-muted">
+                按棋盤下面的「看 {main.bestSan} 好在哪」，一步一步看原因。
+              </span>
+            )}
           </dd>
         </div>
       </dl>

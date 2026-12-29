@@ -26,15 +26,18 @@ export function demoSteps(fen: string, move: string, reply: string[]): LineStep[
   return [...shown, ...rest].slice(0, MAX_STEPS)
 }
 
-/** 這題相關的分析結果。讀不到就是空的，只是不能演後續。 */
-export function useAnalyses(question: Question): GameAnalysis[] {
-  const [analyses, setAnalyses] = useState<GameAnalysis[]>([])
+/** 這題相關的分析結果。null 是還在讀；讀不到就是空的，只是不能演後續。 */
+export function useAnalyses(question: Question): GameAnalysis[] | null {
+  const [analyses, setAnalyses] = useState<GameAnalysis[] | null>(null)
   useEffect(() => {
     let current = true
     db.analyses
       .bulkGet([...new Set(question.occurrences.map((one) => one.gameUrl))])
       .then((rows) => current && setAnalyses(rows.filter((row) => row !== undefined)))
-      .catch((error: unknown) => console.warn('讀不到後續的著法', error))
+      .catch((error: unknown) => {
+        console.warn('讀不到後續的著法', error)
+        if (current) setAnalyses([])
+      })
     return () => {
       current = false
     }

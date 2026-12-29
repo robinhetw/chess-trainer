@@ -108,7 +108,7 @@ function Contents(props: {
           ))}
         </ul>
         <p className="mt-2 text-sm text-muted">
-          照規則分的，一題只算一類。看不出明確原因的歸在「其他」。
+          照規則分的，一題只算一類。看不出明確原因的歸在「不好歸類」。
         </p>
       </section>
     </>

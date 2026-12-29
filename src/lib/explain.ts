@@ -13,7 +13,7 @@ export const SEVERITY_SIGN: Record<Severity, string> = {
   blunder: '??',
 }
 
-const PIECE: Record<string, string> = { p: '兵', n: '馬', b: '象', r: '城堡', q: '皇后' }
+export const PIECE: Record<string, string> = { p: '兵', n: '馬', b: '象', r: '城堡', q: '皇后' }
 
 /** 某一方角度的分數：+1.2、-3.5、3 步殺。 */
 export function formatEval(value: PositionEval, side: Side): string {
