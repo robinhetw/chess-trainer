@@ -1,4 +1,4 @@
-import type { AnalysisEngine } from '../engine/gameAnalyzer'
+import { type AnalysisEngine, compareMove } from '../engine/gameAnalyzer'
 import { playLine } from '../engine/lines'
 import { toCp } from '../engine/scoring'
 import { UserError } from '../lib/errors'
@@ -11,10 +11,10 @@ const DEPTH = 16
 export interface Judgement {
   correct: boolean
   /**
-   * best：就是最佳手（或直接將殺）；near：差 50 分以內；worse：差超過 50 分；
+   * best：就是最佳手（或直接將殺）；tied：重算時引擎改選這步，和存下來的最佳手不同；near：差 50 分以內；worse：差超過 50 分；
    * game：和以前走的一樣；gaveUp：直接看答案；self：引擎沒幫上忙，自己判斷的
    */
-  how: 'best' | 'near' | 'worse' | 'game' | 'gaveUp' | 'self'
+  how: 'best' | 'tied' | 'near' | 'worse' | 'game' | 'gaveUp' | 'self'
   /** near 和 worse 才有，白方角度 */
   scores?: { best: Score; answer: Score }
 }
@@ -28,17 +28,24 @@ export function judgeStored(question: Question, move: string): Judgement | null 
   return line ? compare(main.before, line.score, side) : null
 }
 
-/** 最佳手和這步從同一個局面、用同一個深度算，分數才能直接相減。做法和 gameAnalyzer 一樣。 */
+/** 和分析整盤用同一種比法，平常是深度 16，見 compareMove。 */
 export async function judgeWithEngine(
   engine: Pick<AnalysisEngine, 'analyse'>,
   { fen, side }: Question,
   move: string,
 ): Promise<Judgement> {
-  const [best] = (await engine.analyse(fen, { depth: DEPTH, fresh: true })).lines
-  if (best?.moves[0] === move) return { correct: true, how: 'best' }
-  const [answer] = (await engine.analyse(fen, { depth: DEPTH, searchMoves: [move] })).lines
-  if (!best || !answer) throw new UserError('引擎沒有算出結果。')
-  return compare(best.score, answer.score, side)
+  const { topLines, played } = await compareMove(
+    fen,
+    move,
+    async (at, options) => {
+      const { lines } = await engine.analyse(at, options)
+      if (!lines.length) throw new UserError('引擎沒有算出結果。')
+      return lines
+    },
+    { depth: DEPTH, multiPv: 1 },
+  )
+  const [best] = topLines
+  return best.moves[0] === move ? { correct: true, how: 'tied' } : compare(best.score, played.score, side)
 }
 
 function compare(best: Score, answer: Score, side: Side): Judgement {
@@ -55,6 +62,7 @@ function pawnGap(best: Score, other: Score): string | null {
 /** 拿這次的答案和最佳手比。 */
 export function describeAnswer({ how, scores }: Judgement, side: Side): string {
   if (how === 'best') return '這就是最好的一步。'
+  if (how === 'tied') return '剛才重算，引擎選的也是這步，所以算對。下面寫的最佳手是之前分析時選的。'
   if (how === 'game') return '和你以前走的一樣，就是要改掉的那步。'
   if (how === 'self') return '這步引擎沒有算，對錯是你自己判斷的。'
   if (!scores) return ''

@@ -7,7 +7,7 @@ import { SIDE_LABEL } from '../../lib/labels'
 import { cardOf, idsOf } from '../../practice/select'
 import { type Judgement, judgeStored, judgeWithEngine } from '../../practice/judge'
 import type { Pool, Question } from '../../practice/questions'
-import { formatDay, toDay } from '../../practice/schedule'
+import { formatDay, isEarly, toDay } from '../../practice/schedule'
 import { progressStore, recordAnswer } from '../../practice/store'
 import AskBoard from './AskBoard'
 import Reveal from './Reveal'
@@ -25,7 +25,7 @@ type Phase =
   | { kind: 'checking'; move: string }
   | { kind: 'failed'; move: string; message: string }
   /** judgement 是 null 時要他自己判斷 */
-  | { kind: 'shown'; move: string | null; judgement: Judgement | null; counted: boolean }
+  | { kind: 'shown'; move: string | null; judgement: Judgement | null; note: string }
 
 interface Props {
   title: string
@@ -106,17 +106,23 @@ function QuestionView(props: {
     if (phase.kind === 'shown') heading.current?.focus()
   }, [phase.kind])
 
-  function record(judgement: Judgement): boolean {
+  /** 記下這次的結果，回傳什麼時候再考的說明。 */
+  function record(judgement: Judgement): string {
     const today = toDay(new Date())
-    const counted = cardOf(progressStore.getState().progress, question)?.last !== today
+    const before = cardOf(progressStore.getState().progress, question)
     progressStore.update((progress) =>
       recordAnswer(progress, idsOf(question), judgement.correct, today),
     )
-    return counted
+    const due = formatDay(cardOf(progressStore.getState().progress, question)!.due)
+    if (before?.last === today) return `這題今天答過了，這次不算進紀錄。下次 ${due} 再考你。`
+    if (judgement.correct && isEarly(before, today)) {
+      return `還沒到複習的日子，這次只算進答對率。一樣 ${due} 再考你。`
+    }
+    return `下次 ${due} 再考你。`
   }
 
   function show(move: string | null, judgement: Judgement) {
-    setPhase({ kind: 'shown', move, judgement, counted: record(judgement) })
+    setPhase({ kind: 'shown', move, judgement, note: record(judgement) })
   }
 
   async function answer(move: string) {
@@ -135,7 +141,7 @@ function QuestionView(props: {
 
   function judgeMyself(move: string) {
     stopEngine()
-    setPhase({ kind: 'shown', move, judgement: null, counted: false })
+    setPhase({ kind: 'shown', move, judgement: null, note: '' })
   }
 
   const shown = phase.kind === 'shown' ? phase : null
@@ -155,7 +161,6 @@ function QuestionView(props: {
       ]
     : []
 
-  const due = shown && cardOf(progressStore.getState().progress, question)?.due
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -247,8 +252,7 @@ function QuestionView(props: {
               {shown.judgement ? (
                 <>
                   <p className="text-sm text-muted" data-testid="next-due">
-                    {!shown.counted && '這題今天答過了，這次不算進紀錄。'}
-                    {due && `下次 ${formatDay(due)} 再考你。`}
+                    {shown.note}
                   </p>
                   <button
                     type="button"

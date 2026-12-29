@@ -55,14 +55,14 @@ describe('用引擎比', () => {
     const engine = new FakeEngine((at) => (at === fen ? 60 : 20), { [fen]: ['g1f3'] })
     expect(await judgeWithEngine(engine, ask(), 'a2a3')).toMatchObject({ correct: true, how: 'near' })
     expect(engine.calls.map(({ options }) => options)).toEqual([
-      { depth: 16, fresh: true },
+      { depth: 16, multiPv: 1, fresh: true },
       { depth: 16, searchMoves: ['a2a3'] },
     ])
   })
   it('差太多就錯；引擎這次覺得它最好就對', async () => {
     const engine = new FakeEngine((at) => (at === fen ? 60 : -200), { [fen]: ['g1f3'] })
     expect(await judgeWithEngine(engine, ask(), 'a2a3')).toMatchObject({ correct: false, how: 'worse' })
-    expect(await judgeWithEngine(engine, ask(), 'g1f3')).toEqual({ correct: true, how: 'best' })
+    expect(await judgeWithEngine(engine, ask(), 'g1f3')).toEqual({ correct: true, how: 'tied' })
   })
   it('引擎出錯就丟錯，不會當成答錯', async () => {
     const engine = { analyse: () => Promise.reject(new Error('dead')) }

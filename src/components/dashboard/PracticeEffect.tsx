@@ -33,7 +33,7 @@ export default function PracticeEffect({ games, pool, today }: Props) {
           <Figure
             label="已掌握"
             value={`${mastered} 題`}
-            note={`連續答對 3 次才算。${total} 題裡做過 ${practised} 題`}
+            note={`到期複習時連續答對 3 次才算。${total} 題裡做過 ${practised} 題`}
           />
         </dl>
         <div className="lg:col-span-3">

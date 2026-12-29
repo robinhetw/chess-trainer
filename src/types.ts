@@ -78,6 +78,7 @@ export type Score = { type: 'cp'; value: number } | { type: 'mate'; value: numbe
 export interface PvLine {
   /** MultiPV 名次，從 1 開始 */
   rank: number
+  /** 實際算完的深度。局面太複雜、碰到節點上限時，會比預定的 16 淺 */
   depth: number
   score: Score
   /** UCI 著法，例如 e2e4 */
@@ -119,6 +120,7 @@ export interface MoveMark {
   after: PositionEval
   /** UCI 著法 */
   bestMove: string
+  /** 都是同一個深度，before、after 和 drop 也是用這個深度比的 */
   topLines: PvLine[]
   /** 走錯之後引擎的分析線，UCI，第一步是對手走。比畫面顯示的長，顯示範圍和說明見 engine/lines.ts */
   punishPv: string[]

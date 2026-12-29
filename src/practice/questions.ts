@@ -8,7 +8,7 @@ import { OPENING_MOVES, type Reason, findReason, openingReason } from './reasons
 export const ACCEPT_CP = 50
 
 /** 收題或理由的規則有改就加一，本機存的舊結果才會重算。 */
-export const COLLECT_VERSION = 1
+export const COLLECT_VERSION = 2
 
 /** 某一盤棋裡的一步錯棋。 */
 export interface Occurrence {

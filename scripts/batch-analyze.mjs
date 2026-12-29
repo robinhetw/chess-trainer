@@ -5,11 +5,13 @@
 //   npm run analyze -- 287374736 299280632 只跑這幾盤
 //   npm run analyze -- --limit 5           這次最多跑 5 盤
 //
-// 每跑完一盤就存檔，隨時可以按 Ctrl+C，下次從沒跑完的那盤接著跑。一次只開一個引擎，優先權調低。
+// 每跑完一盤就存檔，隨時可以按 Ctrl+C，下次從沒跑完的那盤接著跑。一次只開一個引擎，用一般優先權。
+// 每盤開始前先量 CPU，超過 70% 就等它降下來。硬跑的話引擎搶不到時間，會被誤判成當機。
 import { spawn } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { constants, setPriority, tmpdir } from 'node:os'
+import { constants, cpus, setPriority, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createServer } from 'vite'
@@ -28,8 +30,8 @@ if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
   process.exit(1)
 }
 
-const LOW = constants.priority.PRIORITY_BELOW_NORMAL
-setPriority(LOW)
+const priority = constants.priority.PRIORITY_NORMAL
+setPriority(priority)
 
 /** 檔案壞掉時直接停下來，不要拿空的蓋過去。 */
 function readSaved() {
@@ -68,7 +70,7 @@ function createWorker() {
   })
   child = engine
   childClosed = new Promise((resolve) => engine.once('close', resolve).once('error', resolve))
-  setPriority(engine.pid, LOW)
+  setPriority(engine.pid, priority)
   const worker = {
     onmessage: null,
     onerror: null,
@@ -93,6 +95,44 @@ function createWorker() {
 }
 
 const controller = new AbortController()
+
+const MAX_LOAD = 0.7
+const SAMPLE_MS = 5_000
+const WAIT_MS = 30_000
+const GIVE_UP_MS = 60 * 60_000
+
+/** 這幾秒內全機的 CPU 使用率，0 到 1。 */
+async function cpuLoad() {
+  const read = () =>
+    cpus().reduce(
+      (sum, { times }) => ({
+        idle: sum.idle + times.idle,
+        total: sum.total + times.user + times.nice + times.sys + times.idle + times.irq,
+      }),
+      { idle: 0, total: 0 },
+    )
+  const before = read()
+  await sleep(SAMPLE_MS, undefined, { signal: controller.signal })
+  const after = read()
+  return 1 - (after.idle - before.idle) / (after.total - before.total)
+}
+
+/** CPU 降到 70% 以下才回傳 true；等了一小時還是太忙就回傳 false，不硬跑。 */
+async function waitForCpu() {
+  const start = Date.now()
+  let waited = false
+  for (;;) {
+    const load = await cpuLoad()
+    if (load <= MAX_LOAD) {
+      if (waited) console.log(`CPU 降到 ${Math.round(load * 100)}%，繼續。`)
+      return true
+    }
+    if (Date.now() - start > GIVE_UP_MS) return false
+    if (!waited) console.log(`CPU 現在 ${Math.round(load * 100)}%，等降到 70% 以下再跑。`)
+    waited = true
+    await sleep(WAIT_MS, undefined, { signal: controller.signal })
+  }
+}
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) {
   process.once(signal, () => {
     console.log('正在停止，跑完的都已經存好。')
@@ -129,6 +169,10 @@ try {
 
   for (const [i, game] of todo.entries()) {
     if (controller.signal.aborted) break
+    if (!(await waitForCpu().catch(() => false))) {
+      if (!controller.signal.aborted) console.log('等了一小時 CPU 還是太忙，先停在這裡，之後再跑一次就會接著做。')
+      break
+    }
     const label = `[${i + 1}/${todo.length}] ${game.url.split('/').at(-1)}，${game.moves.length} 個半回合`
     const engine = new StockfishEngine(createWorker, async () => {})
     const start = performance.now()

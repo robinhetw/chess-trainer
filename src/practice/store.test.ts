@@ -28,6 +28,14 @@ describe('記錄作答', () => {
     expect(next.cards.a.streak).toBe(1)
   })
 
+  it('提早答對照樣記進作答紀錄，但排程不變', () => {
+    const first = recordAnswer(EMPTY_PROGRESS, ['a'], true, DAY)
+    const second = recordAnswer(first, ['a'], true, '2026-12-30')
+    const early = recordAnswer(second, ['a'], true, '2026-12-31')
+    expect(early.log).toHaveLength(3)
+    expect(early.cards.a).toEqual({ ...second.cards.a, last: '2026-12-31' })
+  })
+
   it('以前用別的 id 記的進度接得上', () => {
     const old = recordAnswer(EMPTY_PROGRESS, ['newer'], true, DAY)
     const next = recordAnswer(old, ['older', 'newer'], true, '2026-12-30')

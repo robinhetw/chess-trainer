@@ -27,6 +27,17 @@ describe('間隔複習', () => {
     expect(gaps).toEqual([1, 3, 7, 14, 14, 14])
   })
 
+  it('還沒到期就答對，間隔、到期日、連續次數都不動，也不能靠連練幾天算掌握', () => {
+    const card = grade({ streak: 1, due: '2026-12-29', last: '2026-12-28' }, true, '2026-12-29')
+    expect(card).toEqual({ streak: 2, due: '2027-01-01', last: '2026-12-29' })
+    const early = grade(grade(card, true, '2026-12-30'), true, '2026-12-31')
+    expect(early).toEqual({ streak: 2, due: '2027-01-01', last: '2026-12-31' })
+    expect(isMastered(early)).toBe(false)
+    // 到期那天答對才往下走；提早答錯照樣重來
+    expect(grade(early, true, '2027-01-01')).toEqual({ streak: 3, due: '2027-01-08', last: '2027-01-01' })
+    expect(grade(card, false, '2026-12-30')).toEqual({ streak: 0, due: '2026-12-31', last: '2026-12-30' })
+  })
+
   it('答錯隔天再出，間隔從頭算', () => {
     const wrong = grade({ streak: 3, due: '2026-12-29', last: '2026-12-22' }, false, '2026-12-29')
     expect(wrong).toEqual({ streak: 0, due: '2026-12-30', last: '2026-12-29' })

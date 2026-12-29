@@ -1,6 +1,6 @@
 import { type LineFacts, type MarkFacts, VALUE, netMaterial } from '../engine/lines'
 import { mateIn } from '../engine/scoring'
-import { follow, listPieces } from '../lib/explain'
+import { listPieces } from '../lib/explain'
 import type { MoveMark } from '../types'
 
 export type Category = 'king' | 'hung' | 'tactic' | 'endgame' | 'opening' | 'other'
@@ -36,6 +36,17 @@ export const moveNumber = (ply: number) => Math.ceil(ply / 2)
 
 export function pieceCount(fen: string): number {
   return fen.split(' ')[0].replace(/[^qrbn]/gi, '').length
+}
+
+/**
+ * 吃子結果要走到哪一步才算數。同一格換子時，兩邊常常走出一樣的記號（Rxd3、Rxd3），
+ * 這裡沒有棋步可以點，要講清楚是第幾次。
+ */
+function upTo({ shown, rest }: LineFacts): string {
+  if (!rest.length) return '走'
+  const { san } = rest.at(-1)!
+  const times = [...shown, ...rest].filter((step) => step.san === san).length
+  return times > 1 ? `走到第 ${times} 次 ${san}` : `走到 ${san}`
 }
 
 interface Input {
@@ -144,7 +155,7 @@ function missedTactic(punish: LineFacts, best: LineFacts): Reason | null {
     : `可以吃到${listPieces(gained)}`
   return {
     category: 'tactic',
-    text: `這裡有 ${first.san} 可以${first.captured ? '吃子' : '將軍'}，照引擎的線${follow(best)}，${result}。`,
+    text: `這裡有 ${first.san} 可以${first.captured ? '吃子' : '將軍'}，照引擎的線${upTo(best)}，${result}。`,
   }
 }
 
@@ -165,7 +176,7 @@ function withLoss(reason: Reason, played: string, punish: LineFacts, best: LineF
   if (net > -CLEAR_GAIN || losesAnyway(best, net)) return reason
   const { gained, lost } = material
   const result = `你會少掉${listPieces(lost)}${gained.length ? `，只換到${listPieces(gained)}` : ''}`
-  return { ...reason, text: `${reason.text}走 ${played} 的話，照引擎的線${follow(punish)}，${result}。` }
+  return { ...reason, text: `${reason.text}走 ${played} 的話，照引擎的線${upTo(punish)}，${result}。` }
 }
 
 function byPhase(fen: string, ply: number, bestSan: string, isEndgame: boolean): Reason {

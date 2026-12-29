@@ -170,7 +170,7 @@ test('勾選多盤在背景分析，換頁不中斷，分析過的不能再勾',
   await bar.getByRole('button', { name: '關閉' }).click()
   await expect(bar).toHaveCount(0)
 
-  await page.getByRole('link', { name: '單盤復盤' }).click()
+  await page.getByRole('link', { name: '單盤復盤', exact: true }).click()
   await list.getByRole('button', { name: '標準棋' }).click()
   await expect(list.getByText('，已分析')).toHaveCount(3)
   await list.getByRole('button', { name: '選多盤一起分析' }).click()
@@ -247,8 +247,8 @@ test('引擎無聲無息停掉時會說明，再試一次就能分析完', async
   await page.getByRole('button', { name: '開始分析' }).click()
   await expect(page.getByRole('progressbar')).toBeVisible()
   await page.waitForTimeout(1000)
-  await page.clock.runFor(70_000)
-  await expect(page.getByRole('alert').first()).toContainText('引擎一分鐘沒有回應，已經關掉。請再試一次。')
+  await page.clock.runFor(130_000)
+  await expect(page.getByRole('alert').first()).toContainText('引擎兩分鐘沒有回應，已經關掉。請再試一次。')
   dead = false
   await page.getByRole('button', { name: '再試一次' }).click()
   await expect(summary(page)).toBeVisible({ timeout: 30_000 })

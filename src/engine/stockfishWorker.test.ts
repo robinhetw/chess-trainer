@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { UserError } from '../lib/errors'
-import { EngineCancelledError, StockfishEngine, parseInfo, toWhiteScore } from './stockfishWorker'
+import { EngineCancelledError, MAX_NODES, StockfishEngine, parseInfo, toWhiteScore } from './stockfishWorker'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
@@ -67,18 +67,37 @@ describe('StockfishEngine', () => {
     expect(worker.sent.slice(2)).toEqual([
       'setoption name MultiPV value 2',
       `position fen ${AFTER_E4}`,
-      'go depth 2',
+      `go depth 2 nodes ${MAX_NODES}`,
     ])
     expect(engine.status).toBe('ready')
+  })
+
+  it('碰到節點上限時，用最後一層完整算完的結果，不混進算到一半的', async () => {
+    const over = MAX_NODES + 500
+    const { engine } = setup([
+      'info depth 7 multipv 1 score cp 10 nodes 900 pv e7e5',
+      'info depth 7 multipv 2 score cp 5 nodes 900 pv c7c5',
+      'info depth 8 multipv 1 score cp 12 nodes 5000 pv c7c5',
+      'info depth 8 multipv 2 score cp 4 nodes 5000 pv e7e5',
+      // 停下來時：第 9 層只算完一條，另一條印的是上一層的，名次也變了
+      `info depth 9 multipv 1 score cp -90 nodes ${over} pv g8f6`,
+      `info depth 8 multipv 2 score cp 12 nodes ${over} pv c7c5`,
+      'bestmove g8f6',
+    ])
+    const { lines, bestMove } = await engine.analyse(AFTER_E4, { depth: 16, multiPv: 2 })
+    expect(lines.map((line) => [line.depth, line.rank, line.moves[0], line.score.value])).toEqual([
+      [8, 1, 'c7c5', -12], [8, 2, 'e7e5', -4],
+    ])
+    expect(bestMove).toBe('c7c5')
   })
 
   it('可以只算指定的著法，depth 要放在 searchmoves 前面', async () => {
     const { worker, engine } = setup(['info depth 3 score cp 1 pv e2e4', 'bestmove e2e4'])
     await engine.analyse(START, { depth: 3, searchMoves: ['e2e4'] })
-    expect(worker.sent.at(-1)).toBe('go depth 3 searchmoves e2e4')
+    expect(worker.sent.at(-1)).toBe(`go depth 3 nodes ${MAX_NODES} searchmoves e2e4`)
     expect(worker.sent).not.toContain('ucinewgame')
     await engine.analyse(START, { depth: 3, fresh: true })
-    expect(worker.sent.slice(-3)).toEqual(['ucinewgame', `position fen ${START}`, 'go depth 3'])
+    expect(worker.sent.slice(-3)).toEqual(['ucinewgame', `position fen ${START}`, `go depth 3 nodes ${MAX_NODES}`])
   })
 
   it('格式正確但內容是空的 wasm 馬上失敗', async () => {
@@ -171,7 +190,7 @@ describe('StockfishEngine', () => {
     expect(engine.status).toBe('failed')
   })
 
-  it('worker 無聲無息停掉時，一分鐘沒輸出就回報，之後可以重試', async () => {
+  it('worker 無聲無息停掉時，兩分鐘沒輸出就回報，之後可以重試', async () => {
     vi.useFakeTimers()
     try {
       const workers: FakeWorker[] = []
@@ -190,14 +209,14 @@ describe('StockfishEngine', () => {
       engine.analyse(START, { depth: 30 }).catch((error: unknown) => (failure = error))
       // 慢，但一直有輸出：不算掛掉
       for (let i = 0; i < 5; i++) {
-        await vi.advanceTimersByTimeAsync(50_000)
+        await vi.advanceTimersByTimeAsync(110_000)
         workers[0].emit(`info depth ${i + 1} score cp 1 pv e2e4`)
         await vi.advanceTimersByTimeAsync(0)
       }
       expect(failure).toBeNull()
-      await vi.advanceTimersByTimeAsync(65_000)
+      await vi.advanceTimersByTimeAsync(125_000)
       expect(failure).toBeInstanceOf(UserError)
-      expect(failure).toMatchObject({ message: '引擎一分鐘沒有回應，已經關掉。請再試一次。' })
+      expect(failure).toMatchObject({ message: '引擎兩分鐘沒有回應，已經關掉。請再試一次。' })
       expect(workers[0].terminated).toBe(true)
 
       expect((await engine.analyse(START, { depth: 1 })).bestMove).toBe('e2e4')

@@ -8,11 +8,12 @@ import {
   ANALYSIS_VERSION,
   type Progress,
   analyseGame,
+  compareMove,
   isCurrent,
   replay,
   toMistakeCards,
 } from './gameAnalyzer'
-import { EngineCancelledError } from './stockfishWorker'
+import { type AnalyseOptions, EngineCancelledError } from './stockfishWorker'
 
 const START = new Chess().fen()
 const seeds = summarizeAll(seedGames())
@@ -48,6 +49,34 @@ describe('replay', () => {
 
   it('壞掉的棋譜給中文說明', () => {
     expect(() => replay(game('e4 e5 Ke4'))).toThrow('棋譜讀不懂')
+  })
+})
+
+describe('碰到節點上限時，兩邊還是用同一個深度比', () => {
+  /** 每次搜尋實際能算到的深度，依序給 */
+  const run = async (...reachable: number[]) => {
+    const calls: AnalyseOptions[] = []
+    const result = await compareMove(START, 'a2a3', async (_, options) => {
+      const depth = Math.min(options.depth, reachable[calls.length] ?? 99)
+      calls.push(options)
+      const moves = options.searchMoves ?? ['e2e4', 'd2d4']
+      return moves.map((move, i) => ({ rank: i + 1, depth, score: { type: 'cp', value: -i }, moves: [move] }))
+    }, { depth: 16, multiPv: 2 })
+    return { calls, depths: [result.topLines[0].depth, result.played.depth] }
+  }
+  it('最佳手只算到 13 層，實際那步也只算到 13 層', async () => {
+    const { calls, depths } = await run(13)
+    expect(calls).toEqual([{ depth: 16, multiPv: 2, fresh: true }, { depth: 13, searchMoves: ['a2a3'] }])
+    expect(depths).toEqual([13, 13])
+  })
+  it('實際那步比較淺時，最佳手退到一樣的深度重算', async () => {
+    const { calls, depths } = await run(16, 11)
+    expect(calls[2]).toEqual({ depth: 11, multiPv: 2 })
+    expect(depths).toEqual([11, 11])
+  })
+  it('沒碰到上限就只有兩次搜尋', async () => {
+    expect((await run()).depths).toEqual([16, 16])
+    expect((await run()).calls).toHaveLength(2)
   })
 })
 

@@ -9,11 +9,18 @@ const engineFile = (ext: 'js' | 'wasm') =>
 const INIT_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 3_000
 /**
- * 分析中引擎連續這麼多次檢查都沒有輸出，就當它掛了。慢的手機算一層可能要好幾秒，所以抓一分鐘。
+ * 每次搜尋最多算這麼多個節點。輸贏已定的局面，深度 16 會膨脹到平常的幾十倍，一次就要算一分鐘以上。
+ * 平常的局面用不到這個上限，數字怎麼來的見 DEVLOG。
+ */
+export const MAX_NODES = 3_000_000
+
+/**
+ * 分析中引擎連續這麼多次檢查都沒有輸出，就當它掛了。最慢的情況是整次搜尋都沒有輸出，
+ * 每秒只算得了 3 萬個節點的手機，算到上限要 100 秒，所以抓兩分鐘。
  * 用次數而不是用時間差：電腦睡眠或手機凍結網頁再醒來時，才不會馬上誤判。
  */
 const WATCHDOG_TICK_MS = 5_000
-const WATCHDOG_TICKS = 12
+const WATCHDOG_TICKS = 24
 
 export class EngineError extends UserError {
   override name = 'EngineError'
@@ -27,6 +34,7 @@ export class EngineCancelledError extends EngineError {
 }
 
 export interface AnalyseOptions {
+  /** 最多算到這個深度。先碰到 MAX_NODES 就停，實際深度看結果的 PvLine.depth */
   depth: number
   multiPv?: number
   /** 只算這幾步（UCI 著法）。用來拿實際走的那步和最佳手在同一個深度下比 */
@@ -42,7 +50,10 @@ export interface Analysis {
   /** UCI 著法；將殺或逼和的局面沒有著法可走，是 null */
   bestMove: string | null
   terminal: 'checkmate' | 'stalemate' | null
-  /** 依名次排列。terminal 局面是空陣列 */
+  /**
+   * 依名次排列，全部都是同一個深度，而且是完整算完的那一層。可能比要求的淺。
+   * terminal 局面是空陣列
+   */
   lines: PvLine[]
 }
 
@@ -61,6 +72,9 @@ export function toWhiteScore(type: 'cp' | 'mate', value: number, turn: Side): Sc
   // `|| 0` 避免出現 -0
   return { type, value: (turn === 'white' ? value : -value) || 0 }
 }
+
+/** 這行輸出時已經算了幾個節點。 */
+const nodesOf = (line: string) => Number(/ nodes (\d+)/.exec(line)?.[1] ?? 0)
 
 /** 解析 info 行。沒有 PV 或只是上下界的分數不能用，回傳 null。 */
 export function parseInfo(line: string, turn: Side): PvLine | null {
@@ -93,7 +107,10 @@ async function checkWasm(): Promise<void> {
 interface Search {
   fen: string
   turn: Side
+  /** 每個名次最新的分析線，只給 onProgress 用 */
   lines: Map<number, PvLine>
+  /** 深度 → 名次 → 分析線 */
+  byDepth: Map<number, Map<number, PvLine>>
   sawMate: boolean
   started: boolean
   cancelled: boolean
@@ -202,6 +219,7 @@ export class StockfishEngine {
         fen,
         turn: sideToMove(fen),
         lines: new Map(),
+        byDepth: new Map(),
         sawMate: false,
         started: false,
         cancelled: false,
@@ -224,7 +242,7 @@ export class StockfishEngine {
     if (fresh) this.send('ucinewgame')
     this.send(`position fen ${fen}`)
     this.startWatchdog()
-    this.send(`go depth ${depth}${searchMoves ? ` searchmoves ${searchMoves.join(' ')}` : ''}`)
+    this.send(`go depth ${depth} nodes ${MAX_NODES}${searchMoves ? ` searchmoves ${searchMoves.join(' ')}` : ''}`)
     return result
   }
 
@@ -237,6 +255,11 @@ export class StockfishEngine {
       const parsed = parseInfo(line, search.turn)
       if (!parsed) return
       search.lines.set(parsed.rank, parsed)
+      // 碰到上限停下來時，引擎會把算到一半的那層也印出來，那種不能用
+      if (nodesOf(line) < MAX_NODES) {
+        const ranks = search.byDepth.get(parsed.depth) ?? new Map<number, PvLine>()
+        search.byDepth.set(parsed.depth, ranks.set(parsed.rank, parsed))
+      }
       search.onProgress?.(sortedLines(search))
       return
     }
@@ -251,12 +274,13 @@ export class StockfishEngine {
     }
     const move = line.split(/\s+/)[1]
     const bestMove = !move || move === '(none)' ? null : move
+    const lines = completeLines(search)
     search.resolve({
       fen: search.fen,
-      bestMove,
+      bestMove: bestMove && (lines[0]?.moves[0] ?? bestMove),
       // 無子可動時，引擎用 mate 0 表示將殺、cp 0 表示逼和
       terminal: bestMove ? null : search.sawMate ? 'checkmate' : 'stalemate',
-      lines: sortedLines(search),
+      lines,
     })
   }
 
@@ -298,7 +322,7 @@ export class StockfishEngine {
     clearInterval(this.watchdog)
     this.silentTicks = 0
     this.watchdog = setInterval(() => {
-      if (++this.silentTicks >= WATCHDOG_TICKS) this.fail('引擎一分鐘沒有回應，已經關掉。請再試一次。')
+      if (++this.silentTicks >= WATCHDOG_TICKS) this.fail('引擎兩分鐘沒有回應，已經關掉。請再試一次。')
     }, WATCHDOG_TICK_MS)
   }
 
@@ -319,6 +343,12 @@ export class StockfishEngine {
   }
 }
 
-function sortedLines(search: Search): PvLine[] {
-  return [...search.lines.values()].sort((a, b) => a.rank - b.rank)
+const sorted = (lines: Map<number, PvLine>) => [...lines.values()].sort((a, b) => a.rank - b.rank)
+const sortedLines = (search: Search) => sorted(search.lines)
+
+/** 最深的、每個名次都算完的那一層。 */
+function completeLines({ lines, byDepth }: Search): PvLine[] {
+  const count = Math.max(0, ...[...byDepth.values()].map((ranks) => ranks.size))
+  const depth = Math.max(...[...byDepth].filter(([, ranks]) => ranks.size === count).map(([d]) => d))
+  return sorted(byDepth.get(depth) ?? lines)
 }

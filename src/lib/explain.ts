@@ -67,7 +67,7 @@ export function listPieces(pieces: string[]): string {
 }
 
 /** 結果要多走幾步才看得到時，講清楚走到哪一步。那幾步畫面上也點得到。 */
-export function follow({ rest }: LineFacts): string {
+function follow({ rest }: LineFacts): string {
   return rest.length ? `走到 ${rest.at(-1)!.san}` : '走'
 }
 

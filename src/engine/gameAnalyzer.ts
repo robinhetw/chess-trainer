@@ -181,7 +181,9 @@ export async function analyseGame(
     let checked = await verify(isOwn ? VERIFY : VERIFY_OPPONENT)
     const cleared = !checked.isBest && checked.drop < INACCURACY_DROP
     if (isOwn && cleared && scanDrops.get(i)! >= DISPUTED_DROP) {
-      checked = await verify(VERIFY_DISPUTED)
+      const deeper = await verify(VERIFY_DISPUTED)
+      // 碰到節點上限時，單線的結果可能反而比較淺，那就不採用
+      if (deeper.depth >= checked.depth) checked = deeper
     }
     evals[i] = { score: checked.before }
     evals[i + 1] = checked.after
@@ -210,7 +212,31 @@ interface VerifyOptions {
   multiPv: number
 }
 
-type Search = (fen: string, options: AnalyseOptions) => Promise<PvLine[]>
+export type Search = (fen: string, options: AnalyseOptions) => Promise<PvLine[]>
+
+/**
+ * 同一個局面，比最佳手和指定的那一步。兩邊一定是同一個深度，分數才能直接相減。
+ * 有一邊碰到節點上限、提早停下來時，另一邊也退到那個深度，所以結果可能比要求的淺。
+ */
+export async function compareMove(
+  fen: string,
+  move: string,
+  search: Search,
+  { depth, multiPv }: VerifyOptions,
+): Promise<{ topLines: PvLine[]; played: PvLine }> {
+  // 剛分析過後面的局面，引擎記得的分數會讓兩邊看起來一樣差，真的失誤反而看不出來
+  let topLines = await search(fen, { depth, multiPv, fresh: true })
+  const find = () => topLines.find((line) => line.moves[0] === move)
+  let played = find()
+  if (!played) {
+    ;[played] = await search(fen, { depth: topLines[0].depth, searchMoves: [move] })
+    if (played.depth < topLines[0].depth) {
+      topLines = await search(fen, { depth: played.depth, multiPv })
+      played = find() ?? played
+    }
+  }
+  return { topLines, played }
+}
 
 /**
  * 最佳手和實際走的那步都從同一個局面、用同一個深度算，分數才能直接相減。
@@ -230,22 +256,23 @@ async function verifyMove(
   bestMove: string
   /** 實際走的就是最佳手 */
   isBest: boolean
+  /** 實際算完的深度 */
+  depth: number
   drop: number
   mark: Omit<MoveMark, 'ply'> | null
 }> {
   const { side } = move
-  // 剛分析過後面的局面，引擎記得的分數會讓兩邊看起來一樣差，真的失誤反而看不出來
-  const topLines = await search(fen, { depth, multiPv, fresh: true })
-
+  let topLines: PvLine[]
   let after = ended
   let reply: string[] = []
-  if (!after) {
-    const played =
-      topLines.find((line) => line.moves[0] === move.uci) ??
-      (await search(fen, { depth, searchMoves: [move.uci] }))[0]
-    after = { score: afterMove(played.score, side) }
-    reply = played.moves.slice(1)
+  if (after) topLines = await search(fen, { depth, multiPv, fresh: true })
+  else {
+    const compared = await compareMove(fen, move.uci, search, { depth, multiPv })
+    topLines = compared.topLines
+    after = { score: afterMove(compared.played.score, side) }
+    reply = compared.played.moves.slice(1)
   }
+  const reached = topLines[0].depth
 
   // 引擎看不到前面走過的局面，可能把造成重複和棋的那步當成最佳手，這時改看下一個選擇
   const best =
@@ -253,7 +280,7 @@ async function verifyMove(
   const verdict = judge(best.score, after, side)
   const isBest = best.moves[0] === move.uci
   if (!verdict.severity || isBest) {
-    return { before: best.score, after, bestMove: best.moves[0], isBest, drop: verdict.drop, mark: null }
+    return { before: best.score, after, bestMove: best.moves[0], isBest, depth: reached, drop: verdict.drop, mark: null }
   }
   const mateLine = { played: mateIn(after.score, side) !== null, best: mateIn(best.score, side) !== null }
   const punishPv = ended
@@ -269,6 +296,7 @@ async function verifyMove(
     after,
     bestMove: best.moves[0],
     isBest,
+    depth: reached,
     drop: verdict.drop,
     mark: {
       side,

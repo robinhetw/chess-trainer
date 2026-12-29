@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { practiceLine, weakLines } from '../src/practice/openings'
+import { openingPath, practiceLine, weakLines } from '../src/practice/openings'
 import { type Pool, type Question, buildPool, collectOccurrences } from '../src/practice/questions'
 import { byUrl, fixtureAnalyses, games } from '../src/practice/testData'
 import type { GameAnalysis } from '../src/types'
@@ -172,7 +172,7 @@ test('沒算過的走法用真的引擎比', async ({ page }) => {
   await page.goto('./#/lab/new')
   const [move] = await others(main.fen, [main.best, main.played])
   await play(page, move)
-  await expect(page.getByRole('region', { name: '答案' })).toContainText('引擎評分：你這步', {
+  await expect(page.getByRole('region', { name: '答案' })).toContainText(/引擎評分：你這步|剛才重算/, {
     timeout: 60_000,
   })
   expect((await progress(page)).log).toHaveLength(1)
@@ -276,6 +276,29 @@ test('還沒有分析過的對局時，說明要先做什麼', async ({ page }) 
   await page.goto('./#/lab/due')
   await expect(page.getByText('現在沒有到期的題目。')).toBeVisible()
   expect(problems).toEqual([])
+})
+
+test('練這條提早答對：說明只算進答對率，下次的日期不變', async ({ page }) => {
+  const { side, moves } = weakLines(games).find(({ side, moves }) => practiceLine(pool, side, moves).list.length)!
+  const url = `./#${openingPath(side, moves)}`
+  await page.goto(url)
+  const question = await current(page)
+  await play(page, question.main.best)
+  await expect(page.getByTestId('next-due')).toHaveText('下次 12/30 再考你。')
+  await setDay(page, '2026-12-30')
+  await page.reload()
+  await play(page, (await current(page)).main.best)
+  await expect(page.getByTestId('next-due')).toHaveText('下次 1/2 再考你。')
+  await setDay(page, '2026-12-31')
+  await page.reload()
+  expect((await current(page)).id).toBe(question.id)
+  await play(page, question.main.best)
+  await expect(page.getByTestId('next-due')).toHaveText(
+    '還沒到複習的日子，這次只算進答對率。一樣 1/2 再考你。',
+  )
+  const saved = await progress(page)
+  expect(saved.cards[question.id]).toEqual({ streak: 2, due: '2027-01-02', last: '2026-12-31' })
+  expect(saved.log).toHaveLength(3)
 })
 
 test('390px 做題和揭曉都沒有水平捲動，棋盤在最上面', async ({ page }) => {
