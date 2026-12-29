@@ -33,7 +33,7 @@ export default function Backup() {
     <section aria-label="備份進度" className="border-t border-line pt-5">
       <h2 className="font-bold">備份進度</h2>
       <p className="mt-1 text-sm text-muted">
-        練習進度只存在這個瀏覽器，清除網站資料就會不見。換電腦或怕弄丟，就先匯出一份。匯入時會和現在的合在一起。
+        沒有同步時，練習進度只存在這個瀏覽器，清除網站資料就會不見。不想連結 Dropbox 或想多留一份，就匯出檔案。匯入時會和現在的合在一起。
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={download} className={button}>

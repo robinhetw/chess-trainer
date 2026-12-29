@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import Backup from '../components/practice/Backup'
+import CloudSync from '../components/practice/CloudSync'
 import SaveNotice from '../components/practice/SaveNotice'
 import { NEW_AT_ONCE, dueQuestions, newQuestions } from '../practice/select'
 import type { Question } from '../practice/questions'
@@ -39,6 +40,7 @@ export default function Lab() {
           analysed={pool.analysed.size}
         />
       )}
+      <CloudSync />
       <Backup />
     </div>
   )

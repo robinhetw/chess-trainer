@@ -7,6 +7,7 @@ import { type PlanStatus, keepPlan, makePlan, planStatus } from '../../practice/
 import type { Pool } from '../../practice/questions'
 import type { Day } from '../../practice/schedule'
 import { progressStore, useProgress } from '../../practice/store'
+import { useSync } from '../../sync/sync'
 import type { GameSummary } from '../../types'
 import SaveNotice from '../practice/SaveNotice'
 
@@ -60,8 +61,24 @@ export default function Today({ games, pool, today }: Props) {
       )}
       <div className="mt-3 empty:hidden">
         <SaveNotice />
+        <SyncNotice />
       </div>
     </section>
+  )
+}
+
+/** 同步停下來、要使用者處理時才出現。 */
+function SyncNotice() {
+  const { action } = useSync()
+  if (!action) return null
+  return (
+    <p role="alert" className="text-sm text-loss">
+      {action === 'relink' ? 'Dropbox 的授權過期或被取消了，' : 'Dropbox 裡的進度檔不見了，'}
+      進度現在只存在這台。
+      <Link to="/lab" className="underline">
+        到錯題本最下面處理
+      </Link>
+    </p>
   )
 }
 

@@ -34,9 +34,34 @@ function practiceBundle(): Plugin {
   }
 }
 
+/**
+ * 正式版限制網頁只能執行自己的程式、只能連這幾個地方。GitHub Pages 不能設 header，所以寫在網頁裡。
+ * 開發伺服器會插入自己的 inline script，所以只加在 build。
+ */
+function contentSecurityPolicy(): Plugin {
+  const content = [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self'",
+    "connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com https://api.chess.com",
+    "img-src 'self' data:",
+    "style-src 'self' 'unsafe-inline'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ')
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    transformIndexHtml: () => [
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' },
+    ],
+  }
+}
+
 export default defineConfig({
   base: '/chess-trainer/',
-  plugins: [react(), tailwindcss(), practiceBundle()],
+  plugins: [react(), tailwindcss(), practiceBundle(), contentSecurityPolicy()],
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
