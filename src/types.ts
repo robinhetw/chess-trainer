@@ -65,6 +65,8 @@ export interface GameSummary {
   isStandard: boolean
   /** SAN；非標準棋一律是空陣列 */
   moves: string[]
+  /** 起始局面。標準棋裡也有讓子開局的對局，不能假設是標準擺法 */
+  startFen: string
 }
 
 export type Severity = 'inaccuracy' | 'mistake' | 'blunder'
@@ -80,6 +82,75 @@ export interface PvLine {
   score: Score
   /** UCI 著法，例如 e2e4 */
   moves: string[]
+}
+
+/** 整盤下完的原因寫在棋盤上的那幾種。認輸、超時不算，棋盤上還沒分出結果。 */
+export type BoardEnd = 'checkmate' | 'stalemate' | 'draw'
+
+/** 某個局面的評分，白方角度。 */
+export interface PositionEval {
+  /** 已經將殺時是 mate 1（白方贏）或 mate -1（黑方贏），只看正負號；顯示時先看 end */
+  score: Score
+  end?: BoardEnd
+}
+
+/** 一條線走完的吃子結果，從某一方的角度看。值是 chess.js 的棋子代號。 */
+export interface MaterialSwing {
+  gained: string[]
+  lost: string[]
+  /** 對手升變出來、線走完還在場上的子。gained 和 lost 不含它 */
+  promoted: string[]
+}
+
+/** 一步有標記的壞棋。 */
+export interface MoveMark {
+  /** 第幾個半回合，從 1 開始 */
+  ply: number
+  side: Side
+  severity: Severity
+  tags: SpecialTag[]
+  /** 走子方角度的分數落差（centipawn），殺棋的算法見 engine/scoring.ts */
+  drop: number
+  /** 走子方少掉的勝算，0 到 1 */
+  winLoss: number
+  /** 走最佳手的評分 */
+  before: Score
+  /** 實際走完之後的評分 */
+  after: PositionEval
+  /** UCI 著法 */
+  bestMove: string
+  topLines: PvLine[]
+  /** 走錯之後引擎的分析線，UCI，第一步是對手走。比畫面顯示的長，顯示範圍和說明見 engine/lines.ts */
+  punishPv: string[]
+  /** 改走最佳手的分析線，UCI，第一步就是最佳手 */
+  bestPv: string[]
+}
+
+/** 一盤棋完整分析完的結果。沒跑完的不會存。 */
+export interface GameAnalysis {
+  gameUrl: string
+  /** 分析規則的版本，改規則時加一，舊結果就會當成沒分析過 */
+  version: number
+  /** 使用者執哪一方 */
+  side: Side
+  /** SAN，用來確認棋譜沒有變 */
+  moves: string[]
+  /** 每個局面的評分，比 moves 多一個：第 0 個是起始局面 */
+  evals: PositionEval[]
+  /**
+   * 每一步的最佳手（UCI），和 moves 一一對應。
+   * 只有第一輪覺得可疑、第二輪細看過的著法是深的結果。其他的（也就是大部分沒有標記的著法）
+   * 是第一輪淺層算的，只能當參考，不能拿來說「引擎認為一定要走這步」。
+   */
+  bestMoves: string[]
+  /** 每一步比最佳手差多少（centipawn，走子方角度，算法見 engine/scoring.ts），來源和 bestMoves 一樣 */
+  drops: number[]
+  /** 依 ply 排序，雙方都有 */
+  marks: MoveMark[]
+  /** 使用者最大的 2 到 3 個轉折點（ply），由大到小 */
+  turningPoints: number[]
+  /** Unix 毫秒 */
+  analysedAt: number
 }
 
 export interface MistakeCard {
@@ -102,6 +173,8 @@ export interface MistakeCard {
   topLines: PvLine[]
   /** 走錯之後對手的懲罰線，UCI 著法 */
   punishingLine: string[]
+  /** 哪一版分析規則做的（ANALYSIS_VERSION）。0 代表做的時候還沒記版本 */
+  analysisVersion: number
   createdAt: number
 }
 

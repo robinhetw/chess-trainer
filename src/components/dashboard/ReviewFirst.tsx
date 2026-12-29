@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { reviewPath } from '../../lib/gameId'
 import { SIDE_LABEL, formatDate, timeClassLabel } from '../../lib/labels'
 import { formatMoves, reviewFirst } from '../../lib/stats'
 import type { GameSummary } from '../../types'
@@ -32,12 +34,7 @@ export default function ReviewFirst(props: { games: GameSummary[]; className?: s
       <ol className="mt-2">
         {list.map((game) => (
           <li key={game.url} className="border-t border-line first:border-t-0">
-            <a
-              href={game.url}
-              target="_blank"
-              rel="noreferrer"
-              className="group flex items-center gap-3 py-2.5"
-            >
+            <Link to={reviewPath(game.url)} className="group flex items-center gap-3 py-2.5">
               <OutcomeBadge outcome={game.outcome} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium group-hover:underline">
@@ -49,11 +46,11 @@ export default function ReviewFirst(props: { games: GameSummary[]; className?: s
                 </span>
               </span>
               <span className="text-lg font-bold">{game.accuracy!.toFixed(1)}</span>
-            </a>
+            </Link>
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-sm text-muted">點一盤會開 Chess.com 的對局頁。</p>
+      <p className="mt-2 text-sm text-muted">點一盤就能一步步復盤。</p>
     </Card>
   )
 }

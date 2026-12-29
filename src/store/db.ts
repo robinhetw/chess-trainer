@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import { UserError } from '../lib/errors'
-import { isValidGame, isValidStats, splitGames } from '../lib/validate'
-import type { ApiGame, MistakeCard, ProfileStats, SrsState } from '../types'
+import { cleanGame, isValidStats, splitGames } from '../lib/validate'
+import type { ApiGame, GameAnalysis, MistakeCard, ProfileStats, SrsState } from '../types'
 
 interface Setting {
   key: string
@@ -13,6 +13,7 @@ class ChessDb extends Dexie {
   mistakes!: Table<MistakeCard, string>
   srs!: Table<SrsState, string>
   settings!: Table<Setting, string>
+  analyses!: Table<GameAnalysis, string>
 
   constructor() {
     super('chess-trainer')
@@ -22,6 +23,19 @@ class ChessDb extends Dexie {
       srs: 'cardId, dueAt',
       settings: 'key',
     })
+    // 只多一張表，原本四張表的資料都不動
+    this.version(2).stores({ analyses: 'gameUrl, version' })
+    // 錯題卡開始記是哪一版分析做的。以前的卡沒有記，補 0，其他欄位不動
+    this.version(3)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table('mistakes')
+          .toCollection()
+          .modify((card) => {
+            card.analysisVersion ??= 0
+          }),
+      )
   }
 }
 
@@ -37,6 +51,7 @@ export interface MergeResult {
  * - 'api'：剛抓到的資料比較新，蓋過舊欄位。
  * - 'bundle'：網站內建資料可能比本機舊，只補本機缺的欄位。
  * 本機那筆如果是壞的，兩種來源都會直接換掉它。
+ * 不管哪種來源，空的欄位（null）都不會洗掉已經有的值。
  */
 export async function mergeGames(
   incoming: ApiGame[],
@@ -49,22 +64,27 @@ export async function mergeGames(
     const writes: ApiGame[] = []
     let added = 0
     games.forEach((game, i) => {
-      const old = existing[i]
-      if (!old) {
+      const stored = existing[i]
+      if (!stored) {
         added++
         writes.push(game)
         return
       }
-      const merged = !isValidGame(old)
+      const old = cleanGame(stored)
+      const merged = !old
         ? game
         : source === 'api'
-          ? { ...old, ...game }
-          : { ...game, ...old }
-      if (!sameContent(old, merged)) writes.push(merged)
+          ? { ...old, ...withoutEmpty(game) }
+          : { ...withoutEmpty(game), ...withoutEmpty(old) }
+      if (!sameContent(stored, merged)) writes.push(merged)
     })
     await db.games.bulkPut(writes)
     return { added, updated: writes.length - added }
   })
+}
+
+function withoutEmpty(game: ApiGame): ApiGame {
+  return Object.fromEntries(Object.entries(game).filter(([, value]) => value != null)) as unknown as ApiGame
 }
 
 function sameContent(a: ApiGame, b: ApiGame): boolean {
@@ -72,8 +92,12 @@ function sameContent(a: ApiGame, b: ApiGame): boolean {
   return [...keys].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]))
 }
 
-export async function newestGameTime(): Promise<number | null> {
-  const newest = await db.games.orderBy('end_time').reverse().filter(isValidGame).first()
+export async function newestGameTime(nowMs = Date.now()): Promise<number | null> {
+  const newest = await db.games
+    .orderBy('end_time')
+    .reverse()
+    .filter((game) => cleanGame(game, nowMs) !== null)
+    .first()
   return newest?.end_time ?? null
 }
 
@@ -103,6 +127,24 @@ function latestDate(stats: ProfileStats): number {
   )
 }
 
+/**
+ * 存一盤分析完的結果和它的錯題卡，要嘛全部存進去，要嘛都不存。
+ * 重新分析時同一盤的舊卡會換掉，但已經有複習進度的卡會留著。複習進度本身不會動。
+ */
+export async function saveAnalysis(analysis: GameAnalysis, cards: MistakeCard[]): Promise<void> {
+  await db.transaction('rw', db.analyses, db.mistakes, db.srs, async () => {
+    const old = await db.mistakes.where('gameUrl').equals(analysis.gameUrl).toArray()
+    const createdAt = new Map(old.map((card) => [card.id, card.createdAt]))
+    const progress = await db.srs.bulkGet(old.map((card) => card.id))
+    const unused = old.filter((_, i) => !progress[i]).map((card) => card.id)
+    await db.mistakes.bulkDelete(unused)
+    await db.mistakes.bulkPut(
+      cards.map((card) => ({ ...card, createdAt: createdAt.get(card.id) ?? card.createdAt })),
+    )
+    await db.analyses.put(analysis)
+  })
+}
+
 export async function getLastSync(): Promise<number | null> {
   return ((await db.settings.get(LAST_SYNC_KEY))?.value as number | undefined) ?? null
 }
@@ -111,7 +153,7 @@ export async function setLastSync(time: number): Promise<void> {
   await db.settings.put({ key: LAST_SYNC_KEY, value: time })
 }
 
-async function fetchBundled(name: string): Promise<unknown> {
+export async function fetchBundled(name: string): Promise<unknown> {
   // no-cache：每次都問伺服器有沒有新版，沒變就只回 304
   const response = await fetch(`${import.meta.env.BASE_URL}data/${name}`, { cache: 'no-cache' })
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`)

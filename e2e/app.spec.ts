@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
+import { bundledData } from './data'
 import { seedGames, seedStats } from '../src/testing'
 
 const CORS = { 'access-control-allow-origin': '*' }
@@ -19,11 +20,7 @@ test.beforeEach(async ({ page }) => {
 
 /** 固定用 seed 的 119 盤，之後每週同步更新 public/data 也不影響測試。 */
 async function useSeedData(page: Page) {
-  await page.route(DATA, (route) =>
-    route.fulfill({
-      json: route.request().url().includes('profile_stats') ? seedStats() : { games: seedGames() },
-    }),
-  )
+  await page.route(DATA, (route) => route.fulfill({ json: bundledData(route.request().url()) }))
 }
 
 const opening = (page: Page, side: string, name: string) =>
@@ -310,12 +307,12 @@ for (const [name, width, height] of [
 ] as const) {
   test(`${name} 寬度 ${width} 沒有水平捲動`, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
-    for (const hash of ['', '#/review', '#/lab', '#/inspector']) {
+    for (const hash of ['', '#/review', '#/review/daily-287374736', '#/lab', '#/inspector']) {
       await page.goto(`./${hash}`)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await expectNoOverflow(page)
       await page.screenshot({
-        path: info.outputPath(`${name}${hash.replace('#/', '-')}.png`),
+        path: info.outputPath(`${name}${hash.replace('#', '').replaceAll('/', '-')}.png`),
         fullPage: true,
       })
     }

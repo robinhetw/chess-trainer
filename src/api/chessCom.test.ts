@@ -143,12 +143,30 @@ describe('syncGames', () => {
       { ...newGame, url: 'https://x/2', end_time: undefined },
       { ...newGame, url: 'https://x/3', end_time: 1e20 },
       { ...newGame, url: 'https://x/4', black: null },
-      { ...newGame, url: 'https://x/5', accuracies: { white: 'x', black: 1 } },
+      { ...newGame, url: 'https://x/5', end_time: NOW / 1000 + 3 * 86400 },
       { ...newGame, url: 'javascript:alert(1)' },
     ]
     const t = setup([ok({ games: [...bad, newGame] }), ok({ games: [] }), ok(seedStats())])
     expect(await syncGames(undefined, t.deps)).toEqual({ ...clean, added: 1, skipped: bad.length })
     expect(await db.games.count()).toBe(120)
+  })
+
+  it('只有精準度或棋譜壞掉時，對局照存，壞的欄位拿掉', async () => {
+    const odd = [
+      { ...newGame, url: 'https://x/1', accuracies: { white: 90, black: null } },
+      { ...newGame, url: 'https://x/2', accuracies: null, pgn: null },
+    ]
+    const t = setup([ok({ games: odd }), ok({ games: [] }), ok(seedStats())])
+    expect(await syncGames(undefined, t.deps)).toEqual({ ...clean, added: 2 })
+    for (const { url } of odd) expect(await db.games.get(url)).not.toHaveProperty('accuracies')
+    expect(await db.games.get('https://x/2')).not.toHaveProperty('pgn')
+  })
+
+  it('本機已經存了時間在未來的對局，同步還是從正常的最新一盤開始', async () => {
+    await db.games.put({ ...newGame, url: 'https://x/future', end_time: NOW / 1000 + 400 * 86400 })
+    const t = setup([ok({ games: [] }), ok({ games: [] }), ok(seedStats())])
+    await syncGames(undefined, t.deps)
+    expect(t.urls).toEqual(['games/2026/12', 'games/2027/01', 'stats'])
   })
 
   it.each([null, [], {}, { error: 'x' }, { chess_daily: { last: { rating: 'x', date: 1 } } }])(

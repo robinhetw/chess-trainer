@@ -1,9 +1,17 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedGames, seedStats } from '../testing'
-import type { MistakeCard } from '../types'
+import type { ApiGame, GameAnalysis, MistakeCard } from '../types'
 import { summarizeAll } from '../lib/games'
-import { db, getStats, importBundledData, mergeGames, newestGameTime, saveStats } from './db'
+import {
+  db,
+  getStats,
+  importBundledData,
+  mergeGames,
+  newestGameTime,
+  saveAnalysis,
+  saveStats,
+} from './db'
 
 const games = seedGames()
 const json = (body: unknown) => new Response(JSON.stringify(body))
@@ -38,6 +46,43 @@ describe('mergeGames', () => {
     await mergeGames([fresh], 'api')
     await mergeGames([games[0]], 'bundle')
     expect((await db.games.get(games[0].url))?.accuracies).toEqual({ white: 50, black: 60 })
+  })
+})
+
+it('Chess.com 回傳空的精準度，不會洗掉已經有的，也不會擋住之後的內建資料', async () => {
+  const [game] = games
+  const empty = { ...game, accuracies: null, tcn: null } as unknown as ApiGame
+  await mergeGames([game], 'bundle')
+  await mergeGames([empty], 'api')
+  expect(await db.games.get(game.url)).toEqual(game)
+  // 舊版已經被洗掉的，讀到內建資料時補回來
+  await db.games.put(empty)
+  await mergeGames([game], 'bundle')
+  expect(await db.games.get(game.url)).toEqual(game)
+})
+
+describe('saveAnalysis', () => {
+  const url = games[0].url
+  const analysis = { gameUrl: url, version: 1, analysedAt: 100 } as GameAnalysis
+  const card = (ply: number, createdAt = 100) =>
+    ({ id: `${url}#${ply}`, gameUrl: url, ply, createdAt }) as MistakeCard
+  const other = { id: 'other#1', gameUrl: 'other', ply: 1, createdAt: 1 } as MistakeCard
+
+  it('重存一次結果一樣，保留第一次的建立時間，別盤的卡不動', async () => {
+    await db.mistakes.put(other)
+    await saveAnalysis(analysis, [card(5), card(9)])
+    await saveAnalysis({ ...analysis, analysedAt: 200 }, [card(5, 200), card(9, 200)])
+    expect(await db.mistakes.toArray()).toEqual([card(5), card(9), other])
+    expect((await db.analyses.get(url))?.analysedAt).toBe(200)
+  })
+
+  it('換掉不再是轉折點的舊卡，但有複習進度的留著，進度也不動', async () => {
+    await saveAnalysis(analysis, [card(5), card(9)])
+    const srs = { cardId: card(5).id, step: 2, dueAt: 1, lastReviewedAt: 1, correct: 2, wrong: 0 }
+    await db.srs.put(srs)
+    await saveAnalysis(analysis, [card(11)])
+    expect((await db.mistakes.toArray()).map((c) => c.ply).sort((a, b) => a - b)).toEqual([5, 11])
+    expect(await db.srs.toArray()).toEqual([srs])
   })
 })
 

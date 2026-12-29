@@ -8,6 +8,12 @@ const WASM_URL = ENGINE_URL.replace(/\.js$/, '.wasm')
 
 const INIT_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 3_000
+/**
+ * 分析中引擎連續這麼多次檢查都沒有輸出，就當它掛了。慢的手機算一層可能要好幾秒，所以抓一分鐘。
+ * 用次數而不是用時間差：電腦睡眠或手機凍結網頁再醒來時，才不會馬上誤判。
+ */
+const WATCHDOG_TICK_MS = 5_000
+const WATCHDOG_TICKS = 12
 
 export class EngineError extends UserError {
   override name = 'EngineError'
@@ -23,6 +29,10 @@ export class EngineCancelledError extends EngineError {
 export interface AnalyseOptions {
   depth: number
   multiPv?: number
+  /** 只算這幾步（UCI 著法）。用來拿實際走的那步和最佳手在同一個深度下比 */
+  searchMoves?: string[]
+  /** 先清掉引擎記得的結果，免得前面局面留下的分數影響這次 */
+  fresh?: boolean
   /** 每次有新的分析線就呼叫 */
   onProgress?: (lines: PvLine[]) => void
 }
@@ -74,9 +84,9 @@ export function parseInfo(line: string, turn: Side): PvLine | null {
 async function checkWasm(): Promise<void> {
   const response = await fetch(WASM_URL)
   if (!response.ok) throw new Error(`${WASM_URL}: HTTP ${response.status}`)
-  if (!WebAssembly.validate(await response.arrayBuffer())) {
-    throw new Error(`${WASM_URL}: not a valid wasm file`)
-  }
+  // 格式正確但內容是空的 wasm 也會讓 worker 一直沒回應，所以要確認真的有匯出東西
+  const module = await WebAssembly.compile(await response.arrayBuffer())
+  if (!WebAssembly.Module.exports(module).length) throw new Error(`${WASM_URL}: empty wasm module`)
 }
 
 interface Search {
@@ -103,6 +113,8 @@ export class StockfishEngine {
   private ready: Promise<void> | null = null
   private abortInit: ((error: Error) => void) | null = null
   private onLine: ((line: string) => void) | null = null
+  private watchdog: ReturnType<typeof setInterval> | undefined
+  private silentTicks = 0
   private search: Search | null = null
   private idle: Promise<void> = Promise.resolve()
   private readonly createWorker: () => Worker
@@ -158,6 +170,7 @@ export class StockfishEngine {
       const worker = this.createWorker()
       this.worker = worker
       worker.onmessage = (event: MessageEvent) => {
+        this.silentTicks = 0
         for (const line of String(event.data).split('\n')) this.onLine?.(line.trim())
       }
       worker.onerror = (event) => {
@@ -172,7 +185,7 @@ export class StockfishEngine {
 
   /** 分析一個標準棋局面。分數一律是白方角度，見 toWhiteScore。 */
   async analyse(fen: string, options: AnalyseOptions): Promise<Analysis> {
-    const { depth, multiPv = 1, onProgress } = options
+    const { depth, multiPv = 1, searchMoves, fresh, onProgress } = options
     // Chess960 的入堡權寫法在這裡就會被擋下，不會送進引擎
     const check = validateFen(fen)
     if (!check.ok) throw new EngineError('這個局面不合法，引擎不能分析。', { cause: check.error })
@@ -207,8 +220,10 @@ export class StockfishEngine {
     search.started = true
     this.status = 'busy'
     this.send(`setoption name MultiPV value ${multiPv}`)
+    if (fresh) this.send('ucinewgame')
     this.send(`position fen ${fen}`)
-    this.send(`go depth ${depth}`)
+    this.startWatchdog()
+    this.send(`go depth ${depth}${searchMoves ? ` searchmoves ${searchMoves.join(' ')}` : ''}`)
     return result
   }
 
@@ -226,6 +241,7 @@ export class StockfishEngine {
     }
     if (!line.startsWith('bestmove')) return
 
+    clearInterval(this.watchdog)
     this.search = null
     this.status = 'ready'
     if (search.cancelled) {
@@ -276,7 +292,17 @@ export class StockfishEngine {
     this.status = 'failed'
   }
 
+  /** worker 有時會無聲無息地停掉，不會觸發 onerror。 */
+  private startWatchdog(): void {
+    clearInterval(this.watchdog)
+    this.silentTicks = 0
+    this.watchdog = setInterval(() => {
+      if (++this.silentTicks >= WATCHDOG_TICKS) this.fail('引擎一分鐘沒有回應，已經關掉。請再試一次。')
+    }, WATCHDOG_TICK_MS)
+  }
+
   private shutdown(error: Error): void {
+    clearInterval(this.watchdog)
     this.worker?.terminate()
     this.worker = null
     this.ready = null

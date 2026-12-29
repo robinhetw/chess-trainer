@@ -72,6 +72,27 @@ describe('StockfishEngine', () => {
     expect(engine.status).toBe('ready')
   })
 
+  it('可以只算指定的著法，depth 要放在 searchmoves 前面', async () => {
+    const { worker, engine } = setup(['info depth 3 score cp 1 pv e2e4', 'bestmove e2e4'])
+    await engine.analyse(START, { depth: 3, searchMoves: ['e2e4'] })
+    expect(worker.sent.at(-1)).toBe('go depth 3 searchmoves e2e4')
+    expect(worker.sent).not.toContain('ucinewgame')
+    await engine.analyse(START, { depth: 3, fresh: true })
+    expect(worker.sent.slice(-3)).toEqual(['ucinewgame', `position fen ${START}`, 'go depth 3'])
+  })
+
+  it('格式正確但內容是空的 wasm 馬上失敗', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])),
+    )
+    const worker = new FakeWorker()
+    const engine = new StockfishEngine(() => worker as unknown as Worker)
+    await expect(engine.init()).rejects.toThrow('引擎檔案讀不到')
+    expect(worker.sent).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
   it('分得出將殺和逼和', async () => {
     const mate = setup(['info depth 0 score mate 0', 'bestmove (none)'])
     expect(await mate.engine.analyse(START, { depth: 5 })).toMatchObject({
@@ -148,6 +169,45 @@ describe('StockfishEngine', () => {
     await pending
     expect(worker.terminated).toBe(true)
     expect(engine.status).toBe('failed')
+  })
+
+  it('worker 無聲無息停掉時，一分鐘沒輸出就回報，之後可以重試', async () => {
+    vi.useFakeTimers()
+    try {
+      const workers: FakeWorker[] = []
+      const engine = new StockfishEngine(
+        () => {
+          const worker = new FakeWorker(
+            workers.length ? ['info depth 1 score cp 1 pv e2e4', 'bestmove e2e4'] : [],
+          )
+          workers.push(worker)
+          return worker as unknown as Worker
+        },
+        async () => {},
+      )
+      await engine.init()
+      let failure: unknown = null
+      engine.analyse(START, { depth: 30 }).catch((error: unknown) => (failure = error))
+      // 慢，但一直有輸出：不算掛掉
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(50_000)
+        workers[0].emit(`info depth ${i + 1} score cp 1 pv e2e4`)
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      expect(failure).toBeNull()
+      await vi.advanceTimersByTimeAsync(65_000)
+      expect(failure).toBeInstanceOf(UserError)
+      expect(failure).toMatchObject({ message: '引擎一分鐘沒有回應，已經關掉。請再試一次。' })
+      expect(workers[0].terminated).toBe(true)
+
+      expect((await engine.analyse(START, { depth: 1 })).bestMove).toBe('e2e4')
+      expect(workers).toHaveLength(2)
+      // 分析完就不再計時，閒著不會被當成掛掉
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(engine.status).toBe('ready')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('dispose 會關掉 worker 並中止分析', async () => {

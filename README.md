@@ -4,7 +4,7 @@ Robin（Chess.com：`RobinTWno1`）自己用的西洋棋復盤網站，純靜態
 
 網址：https://robinhetw.github.io/chess-trainer/
 
-目前做好的是對局總覽：積分、戰績、開局紅黑榜、精準度走勢、對局清單，以及從 Chess.com 補抓新對局。單盤復盤、錯題本、局面快診還沒做。規格看 [SPEC.md](SPEC.md)，進度看 [DEVLOG.md](DEVLOG.md)。
+目前做好的是對局總覽：積分、戰績、開局紅黑榜、精準度走勢、對局清單，從 Chess.com 補抓新對局，以及單盤復盤（用瀏覽器裡的 Stockfish 找失誤）。錯題本、局面快診還沒做。規格看 [SPEC.md](SPEC.md)，進度看 [DEVLOG.md](DEVLOG.md)。
 
 ## 在本機跑
 
@@ -21,6 +21,8 @@ npm run dev        # http://localhost:5173/chess-trainer/
 | `npm test` | 單元測試 |
 | `npm run test:e2e` | 先 build，再用 headless Chromium 測整個網站。第一次要先跑 `npx playwright install chromium` |
 | `npm run build` | 產生 `dist/` |
+| `npm run analyze` | 把 `public/data/` 裡還沒分析的標準棋跑完，存成 `analyses.json`。可以按 Ctrl+C 停，下次接著跑 |
+| `npm run fixture` | 從 `analyses.json` 挑 17 盤更新測試資料，改了分析規則才需要 |
 
 ## 部署
 
@@ -29,8 +31,8 @@ npm run dev        # http://localhost:5173/chess-trainer/
 ## 資料放在哪
 
 - `seed/`：最初的 119 盤，不要改，測試也用它。
-- `public/data/`：網站實際讀的資料。
-- 瀏覽器的 IndexedDB：同步來的新對局，以後的錯題和複習進度也會存在這裡。換瀏覽器或清掉網站資料就會不見。
+- `public/data/`：網站實際讀的資料，`analyses.json` 是預先分析好的結果。
+- 瀏覽器的 IndexedDB：同步來的新對局、分析結果和錯題都存在這裡，以後的複習進度也是。換瀏覽器或清掉網站資料就會不見。
 
 ## Stockfish 授權
 

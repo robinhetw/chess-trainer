@@ -31,6 +31,7 @@
   - 若有新對局，自動 commit 回 `main` 並觸發 GitHub Pages 重新部署。
 
 ### 2.3 選配本機工具：Python + Stockfish 17 深度批次分析腳本
+- 註：已改用 Node 腳本 `scripts/batch-analyze.mjs`（`npm run analyze`）取代下面的 Python 版，結果存成 `public/data/analyses.json`，網站開啟時自動載入。
 - `scripts/batch_analyze.py`（使用 `python-chess` + 本機 Stockfish 17，Depth 20–22）：
   - 用於一次深度掃描上百盤歷史對局，產出標準 `MistakeCard[]` JSON。
   - 前端提供「匯入批次分析 JSON」按鈕寫入 IndexedDB（依 `gameUrl + ply` 去重）。

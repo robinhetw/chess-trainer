@@ -1,7 +1,10 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import AnalysisBar from './components/AnalysisBar'
 import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
+import GameReview from './pages/GameReview'
 import NotBuiltYet from './pages/NotBuiltYet'
+import ReviewPicker from './pages/ReviewPicker'
 
 const NAV = [
   { to: '/', label: '總覽' },
@@ -22,7 +25,7 @@ export default function App() {
               <NavLink
                 key={to}
                 to={to}
-                end
+                end={to === '/'}
                 className={({ isActive }) =>
                   `border-b-3 px-2.5 py-3 text-sm whitespace-nowrap focus-visible:outline-white sm:px-4 sm:text-base ${
                     isActive
@@ -38,19 +41,15 @@ export default function App() {
         </div>
       </header>
 
+      <AnalysisBar />
+
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">
         {/* 用路徑當 key，某一頁壞掉時還能換到別頁 */}
         <ErrorBoundary key={pathname}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
-            <Route
-              path="/review"
-              element={
-                <NotBuiltYet title="單盤復盤">
-                  之後可以在這裡一步一步看棋，找出哪一步開始吃虧、對手接著怎麼懲罰。
-                </NotBuiltYet>
-              }
-            />
+            <Route path="/review" element={<ReviewPicker />} />
+            <Route path="/review/:gameId" element={<GameReview />} />
             <Route
               path="/lab"
               element={

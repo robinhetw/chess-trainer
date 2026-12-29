@@ -1,7 +1,8 @@
-import { isValidGame } from './validate'
+import { cleanGame } from './validate'
 import type { ApiGame, GameSummary, Outcome } from '../types'
 
 export const USERNAME = 'RobinTWno1'
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
 const DRAW_RESULTS = new Set([
   'agreed',
@@ -51,6 +52,7 @@ export function summarize(game: ApiGame): GameSummary | null {
     timeClass: game.time_class,
     rules: game.rules,
     isStandard,
+    startFen: game.initial_setup || START_FEN,
     moves: isStandard ? parseMoves(game.pgn) : [],
   }
 }
@@ -58,8 +60,8 @@ export function summarize(game: ApiGame): GameSummary | null {
 /** 由舊到新。壞掉的紀錄直接略過，不讓一筆壞資料拖垮整頁。 */
 export function summarizeAll(games: ApiGame[]): GameSummary[] {
   return games
-    .filter(isValidGame)
-    .map(summarize)
+    .map((game) => cleanGame(game))
+    .map((game) => game && summarize(game))
     .filter((game) => game !== null)
     .sort((a, b) => a.endTime - b.endTime)
 }

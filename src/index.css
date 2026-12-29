@@ -15,6 +15,11 @@
   --color-win: #257de0;
   --color-loss: #dc3c3d;
   --color-draw: #a3aaa5;
+
+  /* 失誤三級，文字也用這組，在白底上對比都夠 */
+  --color-inaccuracy: #8a6200;
+  --color-mistake: #b84a00;
+  --color-blunder: #c01f2e;
 }
 
 body {

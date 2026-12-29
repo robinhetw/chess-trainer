@@ -1,5 +1,4 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useMemo, useState } from 'react'
 import AccuracyTrend from '../components/dashboard/AccuracyTrend'
 import EngineCheck from '../components/dashboard/EngineCheck'
 import GameList from '../components/dashboard/GameList'
@@ -8,31 +7,13 @@ import Ratings from '../components/dashboard/Ratings'
 import Record from '../components/dashboard/Record'
 import ReviewFirst from '../components/dashboard/ReviewFirst'
 import SyncButton from '../components/dashboard/SyncButton'
-import { summarizeAll } from '../lib/games'
-import { describeError } from '../lib/errors'
 import { formatDate } from '../lib/labels'
-import { type ImportResult, db, getStats, importBundledData } from '../store/db'
-
-/** 整個分頁只匯入一次，切換頁面或 StrictMode 重掛都不會重跑。 */
-let importing: Promise<ImportResult> | null = null
+import { getStats } from '../store/db'
+import { useGames } from '../store/useGames'
 
 export default function Dashboard() {
-  const [importError, setImportError] = useState<string | null>(null)
-  const [imported, setImported] = useState<ImportResult | null>(null)
-  const rawGames = useLiveQuery(() => db.games.toArray())
+  const { games, imported, importError } = useGames()
   const stats = useLiveQuery(getStats)
-  const games = useMemo(() => summarizeAll(rawGames ?? []), [rawGames])
-
-  useEffect(() => {
-    importing ??= importBundledData()
-    importing.then(
-      (result) => setImported(result),
-      (error: unknown) => {
-        importing = null
-        setImportError(describeError(error, '對局資料存不進這個瀏覽器。'))
-      },
-    )
-  }, [])
 
   const newest = games.at(-1)
   if (!newest) {

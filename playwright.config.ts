@@ -5,8 +5,8 @@ const PORT = 4317
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
-  fullyParallel: true,
-  workers: 4,
+  // 有些測試會跑真的引擎，一次只開一個，不要把筆電的 CPU 吃滿
+  workers: 1,
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${PORT}/chess-trainer/`,

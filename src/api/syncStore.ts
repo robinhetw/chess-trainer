@@ -56,7 +56,8 @@ export function describeSync(result: SyncResult): SyncState {
   }
   const games = saved ? `已${saved}` : skipped ? '沒有存入新對局' : '沒有新對局'
   if (statsError) {
-    return { kind: 'error', message: `${games}，但積分沒更新。${statsError}${skippedNote}` }
+    const statsNote = saved ? '但積分沒更新' : '積分也沒更新'
+    return { kind: 'error', message: `${games}，${statsNote}。${statsError}${skippedNote}` }
   }
   return { kind: 'done', message: `${games}，積分已是最新。${skippedNote}` }
 }

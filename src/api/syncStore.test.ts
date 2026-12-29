@@ -40,7 +40,13 @@ it('訊息照實說明存了什麼', () => {
   expect(text({ added: 1, failure })).toBe(
     'error 已新增 1 盤，但 2027/01 沒抓到，積分也沒更新。連不上。',
   )
-  expect(text({ statsError: '格式不對。' })).toBe('error 沒有新對局，但積分沒更新。格式不對。')
+  expect(text({ statsError: '格式不對。' })).toBe('error 沒有新對局，積分也沒更新。格式不對。')
+  expect(text({ added: 1, statsError: '格式不對。' })).toBe(
+    'error 已新增 1 盤，但積分沒更新。格式不對。',
+  )
+  expect(text({ skipped: 2, statsError: '格式不對。' })).toBe(
+    'error 沒有存入新對局，積分也沒更新。格式不對。有 2 筆對局資料不完整，已略過。',
+  )
   expect(text({ skipped: 3 })).toBe(
     'done 沒有存入新對局，積分已是最新。有 3 筆對局資料不完整，已略過。',
   )

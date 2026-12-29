@@ -8,5 +8,9 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // chess.js 重播整盤不快，CI 主機又比較慢
+    testTimeout: 20_000,
+    // 開太多會把筆電的 CPU 吃滿
+    maxWorkers: 2,
   },
 })

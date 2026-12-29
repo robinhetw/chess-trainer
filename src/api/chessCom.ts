@@ -130,7 +130,7 @@ export async function syncGames(
   onStatus: (message: string) => void = () => {},
   deps: SyncDeps = defaultDeps,
 ): Promise<SyncResult> {
-  const newest = await newestGameTime()
+  const newest = await newestGameTime(deps.now())
   if (newest === null) throw new ChessComError('本機還沒有對局資料，請先重新整理網頁。')
 
   const result: SyncResult = { added: 0, updated: 0, skipped: 0, failure: null, statsError: null }
@@ -145,7 +145,7 @@ export async function syncGames(
       result.failure = { month, message: error.message }
       return result
     }
-    const { valid, skipped } = splitGames(games)
+    const { valid, skipped } = splitGames(games, deps.now())
     if (skipped) console.warn(`${month} 有 ${skipped} 筆對局不完整，已略過`)
     const merged = await mergeGames(valid, 'api')
     result.added += merged.added
