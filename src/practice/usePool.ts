@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { isCurrent } from '../engine/gameAnalyzer'
 import { db } from '../store/db'
 import type { GameAnalysis, GameSummary } from '../types'
+import { loadPracticeBundle, precomputed } from './bundle'
 import { COLLECT_VERSION, type Occurrence, type Pool, buildPool, collectOccurrences } from './questions'
 
 const CACHE_KEY = 'practiceOccurrences'
@@ -13,7 +14,7 @@ interface Cache {
   games: Record<string, { analysedAt: number; occurrences: Occurrence[] }>
 }
 
-/** 從棋譜重走一遍才知道局面，88 盤要一秒多，所以算過的存起來，之後只算新的。 */
+/** 從棋譜重走一遍才知道局面，很慢，所以算過的存起來，之後只算新的。內建對局的在 build 時就算好了。 */
 let cache: Cache | null = null
 
 /** 讓畫面有機會更新，手機上才不會卡住。 */
@@ -38,6 +39,12 @@ export async function loadPool(
       continue
     }
     changed = true
+    const ready = precomputed(await loadPracticeBundle(), analysis)
+    if (signal?.aborted) return null
+    if (ready) {
+      next.games[game.url] = { analysedAt: ready.analysedAt, occurrences: ready.occurrences }
+      continue
+    }
     let occurrences: Occurrence[] = []
     try {
       occurrences = collectOccurrences(game, analysis)

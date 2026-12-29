@@ -37,7 +37,7 @@ it('第一次全部存進去並做成錯題卡，之後開網頁不再寫', asyn
   expect(cards).toHaveLength(rows.reduce((sum, row) => sum + row.turningPoints.length, 0))
   expect(cards.length).toBeGreaterThan(0)
 
-  const put = vi.spyOn(db.analyses, 'put')
+  const put = vi.spyOn(db.analyses, 'bulkPut')
   const cardPut = vi.spyOn(db.mistakes, 'bulkPut')
   expect(await importBundledAnalyses()).toBe(0)
   expect(put).not.toHaveBeenCalled()
@@ -59,7 +59,7 @@ it('不蓋掉在瀏覽器跑的分析，但會換掉舊版本的', async () => {
 it('下載途中使用者自己分析完，留使用者的', async () => {
   const own = { ...rows[0], analysedAt: 5 }
   const get = db.analyses.bulkGet.bind(db.analyses)
-  vi.spyOn(db.analyses, 'bulkGet').mockImplementation(((keys: string[]) =>
+  vi.spyOn(db.analyses, 'bulkGet').mockImplementationOnce(((keys: string[]) =>
     get(keys).then(async (before) => {
       await saveAnalysis(own, [])
       return before

@@ -31,7 +31,7 @@ export function useGames(): GamesState {
 
   useEffect(() => {
     importing ??= importBundledData()
-    importingAnalyses ??= importing.catch(() => {}).then(importBundledAnalyses)
+    importingAnalyses ??= importBundledAnalyses(importing.catch(() => {}))
     importing.then(
       (result) => setImported(result),
       (error: unknown) => {

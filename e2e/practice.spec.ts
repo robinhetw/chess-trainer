@@ -426,6 +426,11 @@ test('黑榜每一條都有練這條，題目都出自那條開局；沒有證�
 
 test('網站真的會送出去的資料：錯題至少 30 題，黑榜每一條都有題目', async ({ page }) => {
   await page.unroute('**/data/*.json')
+  // build 時算好的題目要蓋到每一盤，少了首頁會慢十幾秒
+  const load = async (name: string) => (await page.request.get(`./data/${name}.json`)).json()
+  const [{ analyses: shipped }, practice] = [await load('analyses'), await load('practice')]
+  expect(shipped.length).toBeGreaterThan(80)
+  for (const { gameUrl, analysedAt } of shipped) expect(practice.games[gameUrl]?.analysedAt).toBe(analysedAt)
   await page.goto('./')
   await expect(today(page).getByRole('link', { name: /^開始做題/ })).toBeVisible({ timeout: 20_000 })
   const links = await page.getByRole('link', { name: /^練這條：執/ }).evaluateAll((all) =>
